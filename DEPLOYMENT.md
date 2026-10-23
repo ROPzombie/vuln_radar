@@ -51,7 +51,22 @@ use; nothing needs to be installed. Two things differ from those stacks:
 
 ## 1. Copy the files to the host
 
-Clone the repository (the path is an example, next to pyR7ivm) or copy the folder:
+Without git on the host, build a release archive on a machine with the repository and copy
+it over through the jump host. `make-release.sh` prints these commands with the real file
+name:
+
+```sh
+# on the dev machine
+bash scripts/make-release.sh ~/releases
+scp -J <you>@<jumphost> ~/releases/bgk-vuln-radar-<version>-<date>.tar.gz \
+    ~/releases/bgk-vuln-radar-<version>-<date>.tar.gz.sha256 <you>@dcvmcp01.bgk-it.de:/tmp/
+# on dcvmcp01
+cd /tmp && sha256sum -c bgk-vuln-radar-<version>-<date>.tar.gz.sha256
+sudo mkdir /opt/radar && sudo tar -C /opt/radar -xzf /tmp/bgk-vuln-radar-<version>-<date>.tar.gz
+cd /opt/radar
+```
+
+With access to the git server, clone instead (the path is an example):
 
 ```sh
 sudo git clone git@git.test.bg-kliniken.de:location/bgkit/cyber-security/bgk_vuln_radar.git /opt/radar
@@ -377,9 +392,115 @@ lists each site's software.
 
 ## Upgrades
 
-From the Rapid7 import on (October 2026), compose needs the file `secrets/rapid7_api_key`.
-On an existing installation, create it (empty is fine) before the next `docker compose up`,
-as in step 3.
+An upgrade replaces the software and keeps `.env`, `backup.env`, `secrets/`, `certs/` and
+the database, which lives in the Docker volume `radar_db-data`, outside `/opt/radar`. Never
+run `docker compose down -v`: it deletes the volumes, and with them the database.
+
+### Upgrades without git
+
+On the dev machine, build the archive and copy it to the host as in step 1. It holds only
+the software, never `.env`, secrets or certificates; its `RELEASE` file names the version
+and the git commit. On dcvmcp01, as root, unpack it into a new directory next to the
+installation and run its install script:
+
+```sh
+cd /tmp && sha256sum -c bgk-vuln-radar-<version>-<date>.tar.gz.sha256
+mkdir /opt/radar-new && tar -C /opt/radar-new -xzf /tmp/bgk-vuln-radar-<version>-<date>.tar.gz
+bash /opt/radar-new/scripts/install-update.sh
+```
+
+The script needs the running installation (`/opt/radar`; another one with `--target`) and
+stops at the first problem:
+
+1. **Checks.** `/opt/radar` is an installation, the archive holds no configuration, and
+   every secret file the new version needs exists. A new optional secret (as
+   `rapid7_api_key` was) is created empty; a new required one stops the script before it
+   changes anything.
+2. **Backup** to `/root/radar-backups/<time>/` (another directory with `--backup-dir`):
+   `radar.dump` (pg_dump of the database) and `config.tgz` (`.env`, `backup.env`,
+   `secrets/`, `certs/`). Every run writes one.
+3. **Configuration.** It copies those files into the new directory, with owners and modes,
+   and lists settings of the new `.env.example` that `.env` does not set (their defaults
+   apply; see step 2 of this guide).
+4. **Build.** The new images are built while the old version keeps running. If the build
+   fails, nothing has changed: the script removes the configuration it copied, and you run
+   it again once the cause is fixed (usually no access to Docker Hub, `ghcr.io`, PyPI or npm).
+5. **Switch and start.** `/opt/radar` becomes `/opt/radar-old-<time>`, with its
+   `docker-compose.yml` renamed to `docker-compose.yml.disabled`, and the new directory
+   takes its place. Migrations run first, then api and workers start. Installed systemd units
+   that changed are copied to `/etc/systemd/system` (the egress firewall restarts with its
+   new rules). The radar is down only for this restart; sign-ins stay valid.
+
+The end of the output:
+
+```
+== 5/5 Start
+radar-migrate  | schema up to date; privileges granted to radar_app
+check: https://10.150.118.228:4444/api/session answers 401 (expected: 401)
+
+Done. Backup: /root/radar-backups/20261023-115540. Old installation: /opt/radar-old-20261023-115540.
+Both contain secrets: delete them once the new version has run fine for a while.
+A shell that was in /opt/radar is now in /opt/radar-old-20261023-115540: cd /opt/radar again.
+```
+
+**Run `docker compose` only in `/opt/radar`.** A shell that was in `/opt/radar` during the
+switch is in the old directory now, although its prompt still shows `/opt/radar`. There,
+`docker compose up` would rebuild the backend image from the old source and restart api and
+workers on it, without an error; the UI stays new and its pages fail with "Not Found". The
+renamed compose file makes compose refuse instead ("no configuration file provided").
+
+The backup (an unencrypted dump) and the old directory both contain the secrets. Delete
+them once the new version has run well for a few days:
+
+```sh
+rm -rf /opt/radar-old-<time> /root/radar-backups/<time>
+```
+
+### Rollback of an update
+
+If the new version does not start or misbehaves, put the old directory back. The update
+replaced the old images, so they are built again (mostly from the cache):
+
+```sh
+cd /opt/radar && docker compose down          # without -v: the database stays
+mv docker-compose.yml docker-compose.yml.disabled
+cd / && mv /opt/radar /opt/radar-failed-<time> && mv /opt/radar-old-<time> /opt/radar
+cd /opt/radar && mv docker-compose.yml.disabled docker-compose.yml
+docker compose build
+```
+
+If the new version brought migrations, the old version cannot run on the newer database
+schema; this command lists the new migration files:
+
+```sh
+diff <(ls /opt/radar/backend/src/bgk_vuln_radar/migrations/versions) \
+     <(ls /opt/radar-failed-<time>/backend/src/bgk_vuln_radar/migrations/versions)
+```
+
+If it lists any, restore the backup the update wrote; changes since the update are lost:
+
+```sh
+docker compose up -d --wait db
+docker compose exec -T db sh -c 'PGPASSWORD="$(cat /run/secrets/db_owner_password)" PGOPTIONS="-c client_min_messages=warning" \
+    psql -h 127.0.0.1 -U radar_owner -d radar -v ON_ERROR_STOP=1 \
+    -c "DROP SCHEMA public CASCADE" -c "CREATE SCHEMA public" -c "REVOKE CREATE ON SCHEMA public FROM PUBLIC"'
+docker compose exec -T db sh -c 'PGPASSWORD="$(cat /run/secrets/db_owner_password)" \
+    pg_restore -h 127.0.0.1 --username=radar_owner --dbname=radar --no-owner --exit-on-error' \
+    < /root/radar-backups/<time>/radar.dump
+```
+
+Then start the old version with `docker compose up -d --wait`; migrate grants radar_app its
+privileges again. If the update replaced systemd units (its output says `updated
+/etc/systemd/system/...`), copy the old ones back from `systemd/` and run `systemctl
+daemon-reload`. Keep `/opt/radar-failed-<time>` until the cause is clear; it contains the
+secrets too.
+
+### Upgrades with git
+
+On a host with access to the git server; take a backup first (step 10). Create secret
+files that the new version needs yourself (compose names a missing one, see
+[Troubleshooting](#troubleshooting)); from the Rapid7 import on, that is
+`secrets/rapid7_api_key` (empty is fine, step 3).
 
 ```sh
 cd /opt/radar && git pull
@@ -403,6 +524,7 @@ docker compose ps -a
 | A Rapid7 run failed: "no Rapid7 API key configured" | `secrets/rapid7_api_key` is empty; step 11. Recreate worker-egress after filling it. |
 | A Rapid7 run failed with 401 or 403 | The key is not an organisation key or a platform administrator's key, or it belongs to another region (`RAPID7_REGION`). |
 | A site's last import is "held" | Its asset groups suddenly matched no or far fewer machines: a group was renamed or emptied in Rapid7. Check Sites → Rapid7; the site keeps its previous software meanwhile. |
+| After an update the new pages fail with "Not Found" (404 from `/api/...`) | api and workers run the old backend image: `docker compose up` ran in the old directory, often in a shell that was in `/opt/radar` during the switch ([Upgrades without git](#upgrades-without-git)). In a fresh shell: `cd /opt/radar && docker compose build && docker compose up -d --wait --force-recreate`. |
 | Browser console shows CSP errors | A component injected inline styles or scripts. Report it with the console text; do not loosen the CSP. |
 
 ## Appendix: NetScaler configuration

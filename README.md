@@ -6,8 +6,10 @@ vulnerability published or changed in the last 24 hours, from all relevant sourc
 shows the matches by priority in a browser UI. It complements Rapid7: it reports "a new
 CVE affects software we run" before scanner checks exist.
 
-The full design is in [docs/PLAN.md](docs/PLAN.md); installation in
-[DEPLOYMENT.md](DEPLOYMENT.md).
+The full design is in [docs/PLAN.md](docs/PLAN.md); installation and upgrades in
+[DEPLOYMENT.md](DEPLOYMENT.md). Hosts without git get release archives:
+`scripts/make-release.sh` builds one, `scripts/install-update.sh` installs it over the
+running version with a backup first.
 
 ## Status
 
@@ -124,7 +126,7 @@ frontend/           React UI, Dockerfile (static build served by nginx)
 nginx/templates/    TLS proxy configuration and security headers
 db/init/            creates the application role on first start
 docker-compose.yml  the stack;  .env.example: its settings (prefilled for dcvmcp01)
-systemd/, scripts/  backup, firewall rules, local dev database
+systemd/, scripts/  backup, firewall rules, release archive and update, local dev database
 docs/PLAN.md        the approved plan
 ```
 
