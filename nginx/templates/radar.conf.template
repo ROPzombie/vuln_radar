@@ -1,0 +1,95 @@
+# TLS front end of bgk-vuln-radar (service proxy in docker-compose.yml). Serves
+# the single-page UI and forwards /api/ to the api container.
+#
+# The nginx entrypoint renders every templates/**/*.template into conf.d/ at
+# start: envsubst replaces the ${TLS_*} variables from the container
+# environment and leaves nginx's own $variables alone (NGINX_ENVSUBST_FILTER in
+# docker-compose.yml). Only conf.d/*.conf is included at http level; the
+# snippets in conf.d/snippets/ are included where needed below.
+#
+# The UI's security headers are in snippets/security-headers.conf. nginx drops
+# inherited add_header directives in any location that has its own, so every
+# location includes the snippet itself.
+
+# Sign-in endpoints: 10 requests per minute per client, bursts of 10.
+limit_req_zone $binary_remote_addr zone=radar_auth:10m rate=10r/m;
+limit_req_status 429;
+# Refused requests are expected (that is the point), not errors.
+limit_req_log_level warn;
+
+upstream radar_api {
+    server api:8000;
+    keepalive 16;
+}
+
+server {
+    listen 8443 ssl;
+    http2 on;
+    server_name _;
+    server_tokens off;
+
+    # Leaf certificate first, then the intermediates (DEPLOYMENT.md, step 4).
+    ssl_certificate     /etc/nginx/certs/fullchain.pem;
+    ssl_certificate_key /etc/nginx/certs/privkey.pem;
+
+    # Mozilla "intermediate" profile, as for the r7ivm deployment.
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache shared:TLS:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    # A plain-HTTP request on this port (an old http:// bookmark) gets
+    # redirected instead of nginx's "plain HTTP request was sent" page.
+    error_page 497 =301 https://$host:${TLS_PUBLIC_PORT}$request_uri;
+
+    # Client addresses as seen by the NetScaler, taken from its X-Forwarded-For
+    # header only, never from anyone else's.
+    set_real_ip_from ${TLS_TRUSTED_PROXY};
+    real_ip_header X-Forwarded-For;
+    real_ip_recursive on;
+
+    # API requests are small; SBOM uploads (phase 1) get their own location.
+    client_max_body_size 1m;
+
+    root /usr/share/nginx/html;
+
+    # No dotfiles, ever.
+    location ~ /\. {
+        return 404;
+    }
+
+    # Built UI files have a content hash in their names: cache for a year.
+    location /assets/ {
+        include /etc/nginx/conf.d/snippets/security-headers.conf;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        try_files $uri =404;
+    }
+
+    # Every other path is either a file (favicon) or a route of the UI, which
+    # index.html handles. Never cached, so a new release is picked up at once.
+    location / {
+        include /etc/nginx/conf.d/snippets/security-headers.conf;
+        add_header Cache-Control "no-store" always;
+        try_files $uri /index.html;
+    }
+
+    location /api/ {
+        # The api sets the headers of its own answers (no-store, nosniff, a
+        # deny-all CSP); only HSTS comes from here.
+        add_header Strict-Transport-Security "max-age=${TLS_HSTS_MAX_AGE}" always;
+        include /etc/nginx/conf.d/snippets/proxy-to-api.conf;
+    }
+
+    location /api/auth/ {
+        limit_req zone=radar_auth burst=10 nodelay;
+        add_header Strict-Transport-Security "max-age=${TLS_HSTS_MAX_AGE}" always;
+        include /etc/nginx/conf.d/snippets/proxy-to-api.conf;
+    }
+
+    # Liveness of the api is no business of clients outside the host.
+    location /api/health/ {
+        return 404;
+    }
+}

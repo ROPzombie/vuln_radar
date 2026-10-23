@@ -1,0 +1,17 @@
+[Unit]
+Description=Firewall rules for bgk-vuln-radar: who reaches its port, where its containers may go
+Documentation=file:///opt/radar/DEPLOYMENT.md
+# Docker (re)creates the DOCKER-USER chain when it starts; add the rules after it.
+Requires=docker.service
+After=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/radar
+ExecStart=/bin/bash /opt/radar/scripts/egress-firewall.sh apply
+ExecStop=/bin/bash /opt/radar/scripts/egress-firewall.sh remove
+
+[Install]
+WantedBy=docker.service

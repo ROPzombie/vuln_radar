@@ -1,0 +1,12 @@
+[Unit]
+Description=Nightly database backup of bgk-vuln-radar
+
+[Timer]
+# Before the business day, outside the feed peaks around the full hour.
+OnCalendar=*-*-* 02:20:00
+RandomizedDelaySec=10m
+# Catch up on the next boot if the host was down at the scheduled time.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

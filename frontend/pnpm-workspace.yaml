@@ -1,0 +1,10 @@
+# pnpm settings for the UI (pnpm 12 reads them from this file).
+
+# Supply-chain cooldown: install only package versions published at least
+# 7 days ago (in minutes). Hijacked releases are usually found and pulled
+# within hours, before they could get in here.
+minimumReleaseAge: 10080
+
+# Install scripts of dependencies (preinstall/postinstall) do not run, except
+# for the packages listed here. Nothing in this project needs one.
+allowBuilds: {}

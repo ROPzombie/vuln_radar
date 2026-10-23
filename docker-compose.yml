@@ -1,0 +1,317 @@
+# bgk-vuln-radar: SBOM-driven 24h vulnerability radar, at https://RADAR_HOSTNAME:TLS_PUBLIC_PORT.
+#
+#   proxy          nginx, TLS on TLS_BIND_ADDRESS:TLS_PUBLIC_PORT, serves the UI,
+#                  forwards /api/ to api
+#   api            FastAPI; talks to the IdP for sign-in, nothing else outside
+#   worker         background jobs that need no internet: maintenance, the
+#                  aggregation of the Rapid7 export (later file imports and
+#                  matching). Parses uploaded and downloaded files.
+#   worker-egress  the only container that fetches vulnerability feeds and the
+#                  Rapid7 export (directly over HTTPS; no corporate proxy).
+#                  Never parses them.
+#   db             PostgreSQL 18: data and job queue
+#   migrate        one-shot: schema migrations and privileges, before api and workers
+#
+# Networks: only proxy is reachable from outside, and only from INGRESS_ALLOW.
+# api and the workers reach the database on an internal network. Outbound
+# traffic (worker-egress, and api for OIDC) leaves through the "egress" network,
+# limited to DNS and HTTPS to public addresses. Both are rules of
+# scripts/egress-firewall.sh (DEPLOYMENT.md, step 7); ufw does not see Docker's
+# ports. The subnets are set in .env, so they can be moved if they collide with
+# other stacks on the host.
+#
+# Deploy (details in DEPLOYMENT.md):
+#   cp .env.example .env                   # review every value
+#   mkdir -p -m 700 secrets                # four secret files, step 3
+#   # certs/fullchain.pem + certs/privkey.pem, readable by UID 101, step 4
+#   docker compose up -d --build
+#   docker compose ps                      # wait for "(healthy)"
+#   docker compose run --rm api create-admin --username admin   # prints a setup link
+
+name: radar
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
+# Hardening shared by every service: read-only root file system, no Linux
+# capabilities, no privilege gain through setuid binaries.
+x-hardening: &hardening
+  read_only: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  logging: *logging
+
+x-backend-env: &backend-env
+  RADAR_ENVIRONMENT: production
+  # The host as users reach it directly; setup links and sign-in point here
+  # unless RADAR_PUBLIC_URL names another address (e.g. the NetScaler).
+  RADAR_HOST_ORIGIN: https://${RADAR_HOSTNAME:?set RADAR_HOSTNAME in .env}:${TLS_PUBLIC_PORT:-443}
+  RADAR_PUBLIC_URL: ${RADAR_PUBLIC_URL:-}
+  RADAR_EXTRA_ORIGINS: ${RADAR_EXTRA_ORIGINS:-[]}
+  RADAR_DB_HOST: db
+  RADAR_DB_NAME: radar
+  RADAR_DB_USER: radar_app
+  # Secrets come from Docker secrets, never from the environment.
+  RADAR_DB_PASSWORD_FILE: /run/secrets/db_app_password
+  RADAR_APP_SECRET_KEY_FILE: /run/secrets/app_secret_key
+  RADAR_LOG_LEVEL: ${RADAR_LOG_LEVEL:-INFO}
+
+# The backend image, built by the migrate service from backend/; the other
+# backend services run the same image and never pull it from a registry.
+x-backend: &backend
+  image: bgk-vuln-radar:${RADAR_VERSION:-0.1.0}
+  pull_policy: never
+  restart: unless-stopped
+  init: true
+  <<: *hardening
+  tmpfs:
+    - /tmp:size=64m,uid=10010,gid=10010,mode=0700,noexec,nosuid,nodev
+  stop_grace_period: 30s
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+
+services:
+  db:
+    # Pinned by tag AND digest. When upgrading, update both together:
+    #   docker buildx imagetools inspect postgres:<tag>
+    image: postgres:18.6-alpine3.24@sha256:83148c0bc09eac4d598b70a61e1404d0212b76c95c504bfd6c81a4c59ec91792
+    container_name: radar-db
+    restart: unless-stopped
+    <<: *hardening
+    # The image's postgres user (alpine: 70). Running as it from the start
+    # means the entrypoint needs no root and no capabilities.
+    user: "70:70"
+    environment:
+      # Owner of the database and the schema; used by `migrate` only.
+      POSTGRES_USER: radar_owner
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_owner_password
+      POSTGRES_DB: radar
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --auth-local=scram-sha-256
+    secrets:
+      - db_owner_password
+      - db_app_password
+    volumes:
+      # PostgreSQL 18 images keep data in /var/lib/postgresql/18/docker.
+      - db-data:/var/lib/postgresql
+      # Creates the application role on first start (db/init/10-app-role.sh).
+      - ./db/init:/docker-entrypoint-initdb.d:ro,z
+    tmpfs:
+      - /var/run/postgresql:size=1m,uid=70,gid=70,mode=0775,noexec,nosuid,nodev
+      - /tmp:size=64m,uid=70,gid=70,mode=0700,noexec,nosuid,nodev
+    shm_size: 256m
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "pg_isready", "--username", "radar_owner", "--dbname", "radar"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    mem_limit: 4g
+    cpus: 2
+    pids_limit: 256
+    stop_grace_period: 60s
+
+  migrate:
+    <<: *backend
+    build: ./backend
+    pull_policy: build
+    container_name: radar-migrate
+    restart: "no"
+    command: ["migrate"]
+    environment:
+      <<: *backend-env
+      # The owner role: creates and changes the schema, then grants radar_app
+      # its privileges.
+      RADAR_DB_USER: radar_owner
+      RADAR_DB_PASSWORD_FILE: /run/secrets/db_owner_password
+      RADAR_DB_APP_ROLE: radar_app
+    secrets:
+      - db_owner_password
+      - app_secret_key
+    networks:
+      - backend
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 64
+
+  api:
+    <<: *backend
+    container_name: radar-api
+    command: ["api", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *backend-env
+      # Trust X-Forwarded-For only from the proxy (the "edge" network).
+      RADAR_FORWARDED_ALLOW_IPS: ${RADAR_NET_EDGE:-172.30.240.0/28}
+      RADAR_LOCAL_LOGIN_ENABLED: ${RADAR_LOCAL_LOGIN_ENABLED:-true}
+      RADAR_OIDC_ISSUER: ${RADAR_OIDC_ISSUER:-}
+      RADAR_OIDC_CLIENT_ID: ${RADAR_OIDC_CLIENT_ID:-}
+      RADAR_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
+      RADAR_OIDC_GROUPS_CLAIM: ${RADAR_OIDC_GROUPS_CLAIM:-groups}
+      RADAR_OIDC_GROUP_MAP: ${RADAR_OIDC_GROUP_MAP:-{}}
+      RADAR_SESSION_IDLE_MINUTES: ${RADAR_SESSION_IDLE_MINUTES:-30}
+      # Outbound proxy for the IdP's token endpoint, if the host needs one.
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-}
+    secrets:
+      - db_app_password
+      - app_secret_key
+      - oidc_client_secret
+    networks:
+      - edge
+      - backend
+      - egress
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/ready', timeout=4)"
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    mem_limit: 1g
+    cpus: 2
+    pids_limit: 128
+
+  worker:
+    <<: *backend
+    container_name: radar-worker
+    command: ["worker", "--queues", "maintenance,import"]
+    environment:
+      <<: *backend-env
+    secrets:
+      - db_app_password
+      - app_secret_key
+    # Rapid7 export files from worker-egress, read and deleted here.
+    volumes:
+      - rapid7-staging:/var/lib/radar/rapid7
+    # Database only: no route to the internet.
+    networks:
+      - backend
+    mem_limit: 2g
+    cpus: 2
+    pids_limit: 128
+
+  worker-egress:
+    <<: *backend
+    container_name: radar-worker-egress
+    command: ["worker", "--queues", "ingest,notify"]
+    environment:
+      <<: *backend-env
+      # Feeds are fetched directly; set HTTPS_PROXY only if a corporate proxy
+      # is introduced (README.md, "Egress allowlist").
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-}
+      # Rapid7 Bulk Export (daily software import); only this container has the key.
+      RADAR_RAPID7_API_KEY_FILE: /run/secrets/rapid7_api_key
+      RADAR_RAPID7_REGION: ${RAPID7_REGION:-eu}
+    secrets:
+      - db_app_password
+      - app_secret_key
+      - rapid7_api_key
+    # Downloaded export files wait here until the worker has imported them.
+    volumes:
+      - rapid7-staging:/var/lib/radar/rapid7
+    networks:
+      - backend
+      - egress
+    mem_limit: 2g
+    cpus: 2
+    pids_limit: 128
+
+  proxy:
+    build: ./frontend
+    image: bgk-vuln-radar-ui:${RADAR_VERSION:-0.1.0}
+    container_name: radar-proxy
+    restart: unless-stopped
+    <<: *hardening
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${TLS_BIND_ADDRESS:?set TLS_BIND_ADDRESS in .env}:${TLS_PUBLIC_PORT:-443}:8443"
+    environment:
+      TLS_PUBLIC_PORT: ${TLS_PUBLIC_PORT:-443}
+      TLS_TRUSTED_PROXY: ${TLS_TRUSTED_PROXY:-127.0.0.1}
+      TLS_HSTS_MAX_AGE: ${TLS_HSTS_MAX_AGE:-31536000}
+      # Substitute only ${TLS_*} in the templates.
+      NGINX_ENVSUBST_FILTER: ^TLS_
+      NGINX_ENTRYPOINT_QUIET_LOGS: "1"
+    volumes:
+      - ./nginx/templates:/etc/nginx/templates:ro,z
+      # fullchain.pem and privkey.pem, readable by UID 101 (the nginx user).
+      - ./certs:/etc/nginx/certs:ro,z
+    tmpfs:
+      - /tmp:size=16m,uid=101,gid=101,mode=0700,noexec,nosuid,nodev
+      - /etc/nginx/conf.d:size=1m,uid=101,gid=101,mode=0755,noexec,nosuid,nodev
+    networks:
+      - public
+      - edge
+    # TLS works end to end inside the container: certificate loaded, config valid.
+    # (The certificate is for RADAR_HOSTNAME, not 127.0.0.1, hence no verification.)
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "--no-check-certificate", "https://127.0.0.1:8443/favicon.svg"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    mem_limit: 256m
+    cpus: 1
+    pids_limit: 256
+    stop_grace_period: 30s
+
+# Fixed subnets, so the host firewall rules in DEPLOYMENT.md (step 7) can name
+# them. Change them in .env if they overlap networks of other stacks on the host
+# (`docker network inspect` lists the subnets in use).
+networks:
+  # Only for the published port of proxy; it never opens connections itself.
+  public:
+    ipam:
+      config:
+        - subnet: ${RADAR_NET_PUBLIC:-172.30.242.0/28}
+  # proxy <-> api. api trusts X-Forwarded-For from this subnet only.
+  edge:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${RADAR_NET_EDGE:-172.30.240.0/28}
+  # api and workers <-> db. No way out.
+  backend:
+    internal: true
+  # Outbound traffic of api (IdP) and worker-egress (feeds). The host
+  # firewall lets it reach DNS, HTTPS to public addresses and EGRESS_ALLOW only.
+  egress:
+    ipam:
+      config:
+        - subnet: ${RADAR_NET_EGRESS:-172.30.241.0/28}
+
+volumes:
+  db-data:
+  # Rapid7 export files between download and import; emptied after each run.
+  rapid7-staging:
+
+secrets:
+  db_owner_password:
+    file: ./secrets/db_owner_password
+  db_app_password:
+    file: ./secrets/db_app_password
+  app_secret_key:
+    file: ./secrets/app_secret_key
+  # Leave the file empty to run without an IdP (local accounts only).
+  oidc_client_secret:
+    file: ./secrets/oidc_client_secret
+  # Organisation key or platform administrator's key for the Rapid7 Bulk Export.
+  # Leave the file empty to run without the Rapid7 import.
+  rapid7_api_key:
+    file: ./secrets/rapid7_api_key

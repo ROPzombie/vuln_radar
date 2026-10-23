@@ -1,0 +1,17 @@
+# Security headers for the UI. Included by every location that serves it.
+#
+# Content-Security-Policy: scripts and styles only as files from this origin,
+# no inline code, no eval, no plugins, no framing, requests only to this
+# origin. The UI is built for it (frontend/vite.config.ts, frontend/src/main.tsx).
+add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; upgrade-insecure-requests" always;
+# Trusted Types in report-only mode first: browsers log any HTML-injection sink
+# use to the console. Switch to enforcing once a release shows no reports.
+add_header Content-Security-Policy-Report-Only "require-trusted-types-for 'script'" always;
+add_header Strict-Transport-Security "max-age=${TLS_HSTS_MAX_AGE}" always;
+add_header X-Content-Type-Options "nosniff" always;
+add_header X-Frame-Options "DENY" always;
+add_header Referrer-Policy "no-referrer" always;
+add_header Cross-Origin-Opener-Policy "same-origin" always;
+add_header Cross-Origin-Embedder-Policy "require-corp" always;
+add_header Cross-Origin-Resource-Policy "same-origin" always;
+add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), browsing-topics=()" always;

@@ -1,0 +1,15 @@
+# Forwarding to the api container (uvicorn), shared by the /api/ locations.
+proxy_pass http://radar_api;
+proxy_http_version 1.1;
+# Empty Connection header: upstream connections stay alive (keepalive above).
+proxy_set_header Connection "";
+proxy_set_header Host $host;
+# Overwrite, not append: a client cannot inject addresses of its own. The api
+# trusts this header only from the proxy's network (RADAR_FORWARDED_ALLOW_IPS).
+proxy_set_header X-Forwarded-For $remote_addr;
+proxy_set_header X-Forwarded-Proto https;
+proxy_set_header X-Real-IP $remote_addr;
+proxy_read_timeout 120s;
+proxy_send_timeout 120s;
+# Answers are small; buffering frees the api worker quickly.
+proxy_buffering on;

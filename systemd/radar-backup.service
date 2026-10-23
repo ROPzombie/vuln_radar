@@ -1,0 +1,14 @@
+[Unit]
+Description=Encrypted database backup of bgk-vuln-radar
+Documentation=file:///opt/radar/DEPLOYMENT.md
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+# Folder holding docker-compose.yml; adjust if deployed elsewhere.
+WorkingDirectory=/opt/radar
+# BACKUP_DIR, BACKUP_GPG_RECIPIENT, BACKUP_KEEP_DAYS (scripts/backup.sh).
+EnvironmentFile=/opt/radar/backup.env
+ExecStart=/bin/bash /opt/radar/scripts/backup.sh
+TimeoutStartSec=2h

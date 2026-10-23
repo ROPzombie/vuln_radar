@@ -1,0 +1,99 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "bgk-vuln-radar"
+dynamic = ["version"]
+description = "SBOM-driven 24h vulnerability radar: matches the software inventory against new and changed vulnerabilities"
+requires-python = ">=3.14"
+dependencies = [
+    "alembic>=1.20.0",
+    "argon2-cffi>=25.1.0",
+    "cryptography>=50.0.2",
+    "fastapi>=0.142.4",
+    "httptools>=0.8.0",
+    "httpx>=0.28.1",
+    "joserfc>=1.7.5",
+    "procrastinate>=3.10.0",
+    "psycopg[binary,pool]>=3.3.6",
+    "pydantic>=2.13.5",
+    "pyarrow>=21.0.0",
+    "pydantic-settings>=2.15.0",
+    "pyotp>=2.10.0",
+    # Rapid7 Bulk Export client (BGK's own; vendor/README.md).
+    "pyr7ivm>=0.1.0",
+    "sqlalchemy[asyncio]>=2.1.4",
+    "structlog>=26.1.0",
+    # Time zone data for zoneinfo (the slim base image has none).
+    "tzdata>=2026.5",
+    "uvicorn>=0.54.0",
+    "uvloop>=0.23.0",
+]
+
+[project.scripts]
+bgk-vuln-radar = "bgk_vuln_radar.cli:main"
+
+[tool.hatch.version]
+path = "src/bgk_vuln_radar/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bgk_vuln_radar"]
+
+[tool.uv.sources]
+pyr7ivm = { path = "vendor/pyr7ivm-0.1.0-py3-none-any.whl" }
+
+[tool.uv]
+# Supply-chain cooldown: resolve only releases published before this date, so
+# a freshly hijacked package version cannot reach the lock file. Move it
+# forward when updating dependencies, but keep it at least a week in the past.
+exclude-newer = "2026-10-08T00:00:00Z"
+
+[tool.ruff]
+target-version = "py314"
+line-length = 120
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+# S = flake8-bandit (security), B = bugbear, ASYNC = blocking calls in async code.
+select = ["E", "F", "W", "I", "B", "S", "UP", "ASYNC", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert, and use fixed passwords and tokens on purpose.
+"tests/**" = ["S101", "S105", "S106", "S107"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["bgk_vuln_radar"]
+known-local-folder = ["conftest", "fake_idp"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+mypy_path = "src"
+packages = ["bgk_vuln_radar"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["procrastinate.*", "pyotp.*", "pyarrow.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+addopts = ["--strict-markers", "--tb=short"]
+markers = [
+    "db: needs a PostgreSQL database (TEST_DATABASE_URL); skipped when none is configured",
+    "live: talks to the real upstream feed (opt-in with --live)",
+]
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.168.5",
+    "mypy>=2.4.0",
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.16.10",
+]

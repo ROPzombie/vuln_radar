@@ -1,0 +1,21 @@
+# Host-specific, never committed
+.env
+backup.env
+secrets/
+certs/
+
+# Local development
+.devdb/
+.venv/
+node_modules/
+dist/
+.vite/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+coverage.xml
+report.xml

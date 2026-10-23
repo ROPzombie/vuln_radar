@@ -1,0 +1,122 @@
+# CI on git.test.bg-kliniken.de: formatting, lint, types and tests for the
+# backend and the UI, then dependency, secret and configuration scans.
+# Every image is pinned by tag and digest, like in the deployment.
+
+stages:
+  - check
+  - test
+  - build
+  - scan
+
+variables:
+  PYTHON_IMAGE: python:3.14.9-slim-trixie@sha256:b347e2dcbc7f0b6f9fb7182e9da6a187fb10ae715e0692518c1aed0eec94a700
+  NODE_IMAGE: node:24.22.1-trixie-slim@sha256:43b9ba1142b8dcf33fa8f922ca1be85714adc444e0586c7cf7726daaeabc1bea
+  UV_VERSION: "0.13.5"
+  UV_CACHE_DIR: $CI_PROJECT_DIR/.cache/uv
+  UV_PROJECT_ENVIRONMENT: $CI_PROJECT_DIR/.cache/venv
+
+.backend:
+  image: $PYTHON_IMAGE
+  before_script:
+    - pip install --no-cache-dir --disable-pip-version-check "uv==$UV_VERSION"
+    - cd backend
+    - uv sync --locked
+  cache:
+    key:
+      files: [backend/uv.lock]
+    paths: [.cache/uv]
+
+.frontend:
+  image: $NODE_IMAGE
+  before_script:
+    - corepack enable
+    - cd frontend
+    - pnpm install --frozen-lockfile
+
+backend:lint:
+  extends: .backend
+  stage: check
+  script:
+    - uv run ruff format --check src tests
+    - uv run ruff check src tests
+    - uv run mypy
+
+backend:openapi:
+  extends: .backend
+  stage: check
+  script:
+    # The committed schema (frontend types are generated from it) must match the code.
+    - uv run bgk-vuln-radar openapi > /tmp/openapi.json
+    - diff -u openapi.json /tmp/openapi.json
+
+backend:test:
+  extends: .backend
+  stage: test
+  services:
+    - name: postgres:18.6-alpine3.24@sha256:83148c0bc09eac4d598b70a61e1404d0212b76c95c504bfd6c81a4c59ec91792
+      alias: postgres
+  variables:
+    # Throwaway database inside the job: no password needed.
+    POSTGRES_HOST_AUTH_METHOD: trust
+    TEST_DATABASE_URL: postgresql+psycopg://postgres@postgres:5432/postgres
+  script:
+    - uv run pytest -W error::DeprecationWarning --cov=bgk_vuln_radar --cov-report=term --cov-report=xml:../coverage.xml --junitxml=../report.xml
+  coverage: '/^TOTAL.+?(\d+%)$/'
+  artifacts:
+    when: always
+    reports:
+      junit: report.xml
+      coverage_report:
+        coverage_format: cobertura
+        path: coverage.xml
+
+frontend:check:
+  extends: .frontend
+  stage: check
+  script:
+    - pnpm run typecheck
+    - pnpm run lint
+    # The generated API types must match the committed schema.
+    - pnpm exec openapi-typescript ../backend/openapi.json -o /tmp/schema.d.ts
+    - diff -u src/api/schema.d.ts /tmp/schema.d.ts
+
+frontend:test:
+  extends: .frontend
+  stage: test
+  script:
+    - pnpm run test
+
+frontend:build:
+  extends: .frontend
+  stage: build
+  script:
+    - pnpm run build
+  artifacts:
+    paths: [frontend/dist]
+    expire_in: 1 week
+
+scan:dependencies:
+  stage: scan
+  image:
+    name: ghcr.io/google/osv-scanner:v2.7.0@sha256:4f3b7e2c64b9d38a5febc5a7e4a3dfef1d1362f726dea7a2ef4762b46469fcd0
+    entrypoint: [""]
+  script:
+    # Known vulnerabilities in the locked dependencies of both halves.
+    - osv-scanner scan source --lockfile backend/uv.lock --lockfile frontend/pnpm-lock.yaml
+
+scan:secrets:
+  stage: scan
+  image:
+    name: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+    entrypoint: [""]
+  script:
+    - gitleaks git --redact --verbose .
+
+scan:config:
+  stage: scan
+  image:
+    name: aquasec/trivy:0.76.0@sha256:2416d1f74045b57274df1a340eee6b510cacd73c66a6ccb8da092b117eb7d222
+    entrypoint: [""]
+  script:
+    # Dockerfiles and compose file against Trivy's misconfiguration checks.
+    - trivy config --exit-code 1 --severity HIGH,CRITICAL .
