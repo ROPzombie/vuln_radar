@@ -1025,7 +1025,14 @@ by hand, or imported as a list from a CSV file (built 2026-10-27). The update br
   list marks it once due). Several at once: paste `vendor;product;version` lines, or columns
   copied from a spreadsheet. Without a version, every CVE of the product is a probable finding.
   The same software added by two teams is one entry owned by both. Neither the Rapid7 import nor
-  a list changes these entries; their pencil and bin change and remove them.
+  a list changes these entries; their pencil and bin change and remove them. While typing, the
+  product field suggests the names the vulnerability data uses (vendor or product containing the
+  words typed, most CVEs first, built 2026-10-29); a chosen name fills the vendor too, so the
+  entry is found by its CVEs instead of landing in the Mapping review.
+- **From a lookup or a finding** (built 2026-10-29): **Add to site** under each affected product
+  of a lookup result, and **Add to another site** in a finding's panel, open the same form with
+  the names filled in (and the finding's version), with a site to choose if the caller adds
+  software in several. Shown only to people who may add software somewhere.
 - **Lists** (**Software** → **Import a list**): a CSV file (comma, semicolon or tab; UTF-8 or
   Windows/Excel), read in the browser: the server gets the rows, never the file. The columns are
   found by their headers (vendor/Hersteller, product/Produkt/Gerät, version/Firmware, platform,
@@ -1315,10 +1322,12 @@ check on demand: `docker compose exec worker bgk-vuln-radar check-schema`.
 
 ### Upgrades without git
 
-On the dev machine, build the archive and copy it to the host as in step 1. It holds only
-the software, never `.env`, secrets or certificates; its `RELEASE` file names the version
-and the git commit. On dcvmcp01, as root, unpack it into a new directory next to the
-installation and run its install script:
+On the dev machine, run `make smoke` first: it builds the archive, starts the stack from it
+in a throwaway configuration and takes it down again, so a build or start that would fail on
+the host fails there (README, "Development"). Then build the archive and copy it to the host
+as in step 1. It holds only the software, never `.env`, secrets or certificates; its
+`RELEASE` file names the version and the git commit. On dcvmcp01, as root, unpack it into a
+new directory next to the installation and run its install script:
 
 ```sh
 cd /tmp && sha256sum -c bgk-vuln-radar-<version>-<date>.tar.gz.sha256

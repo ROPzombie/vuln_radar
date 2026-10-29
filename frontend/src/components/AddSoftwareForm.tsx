@@ -12,11 +12,13 @@ import {
   Textarea,
   TextInput,
 } from "@mantine/core";
-import { type JSX, useState } from "react";
+import { useDebouncedCallback } from "@mantine/hooks";
+import { type JSX, useRef, useState } from "react";
 
 import type { Schemas } from "../api/client";
 import { parsePasted } from "../lib/csv";
 import { addMonths, nextDay, today } from "../lib/findings";
+import { type Product, productName } from "../lib/identity";
 
 type Exposure = NonNullable<Schemas["AddedSoftwareIn"]["exposure"]>;
 
@@ -33,13 +35,16 @@ const MAX_ENTRIES = 500;
 
 /**
  * Software Rapid7 does not see, added by hand: one entry, or pasted ``vendor;product;version`` lines that
- * share the rest. With an ``entry`` it changes that one.
+ * share the rest. With an ``entry`` it changes that one. With ``findProducts`` the product field suggests
+ * products the vulnerability data names, so the entry gets the name its CVEs are found by.
  */
 export function AddSoftwareForm({
   teams,
   needsTeam,
   platforms,
   entry,
+  initial,
+  findProducts,
   onSubmit,
 }: {
   /** The teams to choose from: the site's for its analysts and owners, an analyst's own otherwise. */
@@ -49,13 +54,17 @@ export function AddSoftwareForm({
   /** The platforms of the site's software, as suggestions. */
   platforms: string[];
   entry?: Schemas["SoftwareOut"];
+  /** Names to start a new entry with: a lookup result's, a finding's. */
+  initial?: { vendor: string; product: string; version?: string };
+  /** Products the vulnerability data names, for the suggestions; without, the names are free text. */
+  findProducts?: (q: string) => Promise<Product[]>;
   onSubmit: (body: Schemas["SoftwareAddIn"]) => Promise<unknown>;
 }): JSX.Element {
   const day = today();
   const [mode, setMode] = useState<"one" | "paste">("one");
-  const [vendor, setVendor] = useState(entry?.vendor ?? "");
-  const [product, setProduct] = useState(entry?.product ?? "");
-  const [version, setVersion] = useState(entry?.version ?? "");
+  const [vendor, setVendor] = useState(entry?.vendor ?? initial?.vendor ?? "");
+  const [product, setProduct] = useState(entry?.product ?? initial?.product ?? "");
+  const [version, setVersion] = useState(entry?.version ?? initial?.version ?? "");
   const [pasted, setPasted] = useState("");
   const [platform, setPlatform] = useState(entry?.platform ?? "");
   const [exposure, setExposure] = useState<Exposure>(entry?.exposure ?? "unknown");
@@ -67,6 +76,32 @@ export function AddSoftwareForm({
   const [notes, setNotes] = useState(entry?.notes ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Suggestions for the names typed so far, most CVEs first; the answer to an earlier search is dropped.
+  const [found, setFound] = useState<Product[]>([]);
+  const asked = useRef(0);
+  const suggest = useDebouncedCallback((vendorText: string, productText: string) => {
+    asked.current += 1;
+    const search = asked.current;
+    const q = `${vendorText} ${productText}`.trim();
+    if (!findProducts || q.length < 2) {
+      setFound([]);
+      return;
+    }
+    findProducts(q).then(
+      (items) => {
+        if (search === asked.current) setFound(items);
+      },
+      () => {
+        if (search === asked.current) setFound([]);
+      },
+    );
+  }, 300);
+  // The option's value is what lands in the field; the same product name by two vendors keeps the first.
+  const byValue = new Map<string, Product>();
+  for (const item of found) {
+    const value = item.shown_product || item.product;
+    if (!byValue.has(value)) byValue.set(value, item);
+  }
 
   const paste = parsePasted(pasted);
   let missing: string | null = null;
@@ -115,16 +150,40 @@ export function AddSoftwareForm({
               value={vendor}
               onChange={(event) => {
                 setVendor(event.currentTarget.value);
+                suggest(event.currentTarget.value, product);
               }}
             />
-            <TextInput
+            <Autocomplete
               label="Product"
               placeholder="NetScaler ADC"
               required
               maxLength={300}
               value={product}
-              onChange={(event) => {
-                setProduct(event.currentTarget.value);
+              data={[...byValue.keys()]}
+              // The server searched for the words typed; keep its order (most CVEs first).
+              filter={({ options }) => options}
+              renderOption={({ option }) => {
+                const item = byValue.get(option.value);
+                return (
+                  <Group justify="space-between" gap="xs" wrap="nowrap" style={{ flex: 1 }}>
+                    <Text size="sm">{item ? productName(item) : option.value}</Text>
+                    {item && (
+                      <Text size="xs" c="dimmed">
+                        {item.cves.toLocaleString("en")} CVEs
+                      </Text>
+                    )}
+                  </Group>
+                );
+              }}
+              onOptionSubmit={(value) => {
+                const item = byValue.get(value);
+                if (item) setVendor(item.shown_vendor || item.vendor);
+                asked.current += 1;
+                setFound([]);
+              }}
+              onChange={(value) => {
+                setProduct(value);
+                suggest(vendor, value);
               }}
             />
           </Group>

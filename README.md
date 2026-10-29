@@ -116,6 +116,11 @@ CVE Microsoft has seen exploited is P1, "exploited (Microsoft)".
 **Phase 1, step 10d (done 2026-10-29):** Lookup of a BSI WID advisory by its ID: BSI's text, its CVEs
 with the caller's open findings of each, a link to BSI's portal; a finding's panel links BSI's advisories.
 
+**Phase 1, step 10e (done 2026-10-29):** Quick-add: *Add to site* on a lookup result's affected products
+and *Add to another site* in a finding's panel open the add-software form with the names filled in,
+for the caller's sites. The form's product field suggests the names the vulnerability data uses
+(most CVEs first); a chosen name fills the vendor too, so the entry is found by its CVEs.
+
 **Phase 1, step 11 (done):** more news: "fix available" (a record names a fix now; in the mails
 and on the radar) and "detected by Rapid7" (on the radar only); the radar counts the news by team
 and has tiles for public exploits, fixes and detections.
@@ -225,6 +230,7 @@ sh scripts/dev-db.sh start
 export TEST_DATABASE_URL="$(sh scripts/dev-db.sh url)"  # tests create their own databases
 make check                                           # lint, types, tests, build
 make audit                                           # known vulnerabilities in the locked dependencies
+make smoke                                           # the images and the stack once, as on the host (Docker)
 
 # Run it: api on :8000, UI dev server on :5173 (proxies /api).
 sh scripts/dev-db.sh createdb radar_dev                 # once
@@ -239,6 +245,15 @@ make ui       # http://localhost:5173
 
 After changing the API: `make openapi` regenerates `backend/openapi.json` and the UI's
 types (CI fails if they are out of date).
+
+Before handing a release over, `make smoke` (`scripts/smoke-stack.sh`) builds the archive,
+unpacks it into a temporary directory with a throwaway `.env`, random secrets and a
+self-signed certificate, builds the images and starts the stack as `install-update.sh`
+does, checks the proxy, the CLI and the schema, and removes everything again. It finds
+what the tests cannot: a build that fails inside the image, a migration that fails on an
+empty database, a container that dies after starting, a file missing from the archive.
+It needs Docker (project `radar-smoke`, image tag `smoke`) and refuses to run next to a
+real radar stack, whose container names it would take.
 
 **Adding a feed** means one class in `backend/src/bgk_vuln_radar/sources/` that implements
 `Connector.fetch` (see `kev.py`) and an entry in `registry.py`. Storage, scheduling,

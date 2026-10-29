@@ -21,6 +21,7 @@ import { Link } from "@tanstack/react-router";
 import { type JSX, useState } from "react";
 
 import { api, ensureOk, type Schemas, unwrap } from "../api/client";
+import { searchProducts } from "../api/products";
 import { sessionQuery } from "../api/session";
 import { AddSoftwareForm } from "../components/AddSoftwareForm";
 import { ListImport } from "../components/ListImport";
@@ -574,7 +575,13 @@ export function SoftwarePage(): JSX.Element {
         }}
       >
         {dialog?.kind === "add" && (
-          <AddSoftwareForm teams={teamChoices} needsTeam={!siteAnalyst} platforms={platforms} onSubmit={add} />
+          <AddSoftwareForm
+            teams={teamChoices}
+            needsTeam={!siteAnalyst}
+            platforms={platforms}
+            findProducts={searchProducts}
+            onSubmit={add}
+          />
         )}
         {dialog?.kind === "change" && (
           <AddSoftwareForm
@@ -582,6 +589,7 @@ export function SoftwarePage(): JSX.Element {
             needsTeam={!siteAnalyst}
             platforms={platforms}
             entry={dialog.entry}
+            findProducts={searchProducts}
             onSubmit={(body) => change(dialog.entry, body)}
           />
         )}

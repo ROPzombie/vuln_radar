@@ -1,15 +1,17 @@
 # Development tasks. `make check` runs what CI runs (except the scans); `make audit`
-# looks the locked dependencies up in the advisory databases (needs the internet).
+# looks the locked dependencies up in the advisory databases (needs the internet);
+# `make smoke` builds and starts the stack once, as a release does on the host.
 # The db tests need TEST_DATABASE_URL, e.g. from `make dev-db`.
 
 UV ?= uv
 PNPM ?= pnpm
 
-.PHONY: help check backend-check frontend-check audit fmt openapi dev-db dev-db-stop api ui
+.PHONY: help check backend-check frontend-check audit smoke fmt openapi dev-db dev-db-stop api ui
 
 help:
 	@echo "make check          lint, types and tests for backend and UI"
 	@echo "make audit          known vulnerabilities in the locked dependencies (run before a release)"
+	@echo "make smoke          build and start the whole stack once from a release archive, as the host does (Docker)"
 	@echo "make fmt            format the backend"
 	@echo "make openapi        regenerate backend/openapi.json and the UI's API types"
 	@echo "make dev-db         start a local PostgreSQL 18 (scripts/dev-db.sh)"
@@ -39,6 +41,11 @@ audit:
 		&& ($(UV) tool run pip-audit -r /tmp/radar-audit-dev.txt --no-deps --progress-spinner off || echo "(development tooling only)")
 	cd frontend && $(PNPM) audit --prod --audit-level moderate
 	-cd frontend && $(PNPM) audit --audit-level moderate
+
+# What the images and the compose file do on the host, in a throwaway stack here;
+# scripts/smoke-stack.sh. Needs Docker and access to the registries.
+smoke:
+	bash scripts/smoke-stack.sh
 
 fmt:
 	cd backend && $(UV) run ruff format src tests && $(UV) run ruff check --fix src tests

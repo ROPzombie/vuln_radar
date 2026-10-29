@@ -7,9 +7,10 @@ certs/
 # Local development
 .devdb/
 .venv/
-node_modules/
+node_modules
 dist/
 .vite/
+*.tsbuildinfo
 __pycache__/
 *.py[cod]
 .pytest_cache/

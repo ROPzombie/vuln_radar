@@ -45,7 +45,7 @@ trap 'rm -rf "$meta"' EXIT
 printf 'bgk-vuln-radar %s\nbuilt %s\ncommit %s\n' "$version" "$(date -Iseconds)" "$commit" >"$meta/RELEASE"
 
 tar --create --gzip --file "$archive" --owner=0 --group=0 --numeric-owner --sort=name \
-    --exclude=node_modules --exclude=dist --exclude=.vite --exclude=__pycache__ --exclude='*.py[cod]' \
+    --exclude=node_modules --exclude=dist --exclude=.vite --exclude='*.tsbuildinfo' --exclude=__pycache__ --exclude='*.py[cod]' \
     --exclude=.pytest_cache --exclude=.mypy_cache --exclude=.ruff_cache --exclude=.hypothesis \
     --exclude=.venv --exclude=.devdb --exclude=.coverage --exclude=coverage.xml --exclude=report.xml \
     -C "$repo" "${PATHS[@]}" -C "$meta" RELEASE

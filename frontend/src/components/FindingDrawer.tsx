@@ -21,6 +21,7 @@ import { euvdUrl, formatPercent, rapid7Url, severityColor, widUrl } from "../lib
 import { ExploitList } from "./ExploitList";
 import { ExternalLink } from "./ExternalLink";
 import { QueryState } from "./QueryState";
+import { QuickAdd } from "./QuickAdd";
 import { Rapid7Posts } from "./Rapid7Posts";
 import { TriageForm } from "./TriageForm";
 
@@ -147,6 +148,15 @@ function FindingView({
             ))}
           </Group>
         )}
+        <div>
+          <QuickAdd
+            vendor={software.vendor}
+            product={software.product}
+            version={software.version}
+            exclude={slug}
+            label="Add to another site"
+          />
+        </div>
       </Stack>
 
       <Stack gap="xs">

@@ -8,6 +8,7 @@ import { api, ApiError, type Schemas, unwrap } from "../api/client";
 import { ExploitList } from "../components/ExploitList";
 import { ExternalLink } from "../components/ExternalLink";
 import { QueryState } from "../components/QueryState";
+import { QuickAdd } from "../components/QuickAdd";
 import { Rapid7Posts } from "../components/Rapid7Posts";
 import { confidenceText, describeCoverage, displayVersion, PRIORITY_COLORS, RAPID7_STATES } from "../lib/findings";
 import { formatDateTime } from "../lib/format";
@@ -567,6 +568,7 @@ function Affected({ vuln }: { vuln: Vulnerability }): JSX.Element | null {
                       .filter(Boolean)
                       .join(" · ")}
                   </Text>
+                  <QuickAdd vendor={entry.vendor ?? ""} product={entry.product ?? entry.package_name ?? ""} />
                 </Table.Td>
                 <Table.Td>
                   <Badge size="xs" variant="light" color={QUALITY[entry.quality]?.color ?? "gray"}>
