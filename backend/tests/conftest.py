@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass
@@ -139,15 +140,26 @@ class LocalAdmin:
     username: str
     password: str
     totp_secret: str
-    _step_offset: int = -1
+    _last_step: int | None = None
 
     def next_code(self) -> str:
-        """A fresh TOTP code. Each login needs a time step not used before; the
-        server accepts the previous, current and next step, so up to three
-        logins work within one 30-second window."""
-        code = pyotp.TOTP(self.totp_secret).at(datetime.now(UTC), counter_offset=self._step_offset)
-        self._step_offset += 1
-        return code
+        """A fresh TOTP code. Each login needs a time step not used before.
+
+        The server accepts the previous, current and next step. The previous one
+        is taken only while more than two seconds of the window remain: a step
+        boundary passing while the login is checked would make it too old. When
+        the next step is used up too, this waits for the following window.
+        """
+        totp = pyotp.TOTP(self.totp_secret)
+        now = time.time()
+        current = totp.timecode(datetime.fromtimestamp(now, UTC))
+        earliest = current - 1 if totp.interval - now % totp.interval > 2 else current
+        step = earliest if self._last_step is None else max(earliest, self._last_step + 1)
+        if step > current + 1:
+            # In the following window, this step is the "next" one the server accepts.
+            time.sleep(totp.interval - time.time() % totp.interval + 0.05)
+        self._last_step = step
+        return totp.generate_otp(step)
 
 
 @pytest.fixture

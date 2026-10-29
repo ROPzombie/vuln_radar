@@ -12,24 +12,41 @@ import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import Select, and_, delete, exists, func, or_, select
+from sqlalchemy import Select, and_, delete, distinct, exists, func, or_, select, update
 
 from bgk_vuln_radar.api.deps import DbSession, SiteAccess, audit_context, site_access
 from bgk_vuln_radar.core import audit
 from bgk_vuln_radar.inventory.catalog import group_totals, groups_within, load_group_sets
+from bgk_vuln_radar.inventory.noise import filtered
 from bgk_vuln_radar.inventory.store import RAPID7_SOURCE_NAME
-from bgk_vuln_radar.models import InventoryImport, InventorySource, SiteRapid7Group, Software, SoftwareTeam, Team
+from bgk_vuln_radar.models import (
+    Finding,
+    InventoryImport,
+    InventorySource,
+    Site,
+    SiteRapid7Group,
+    Software,
+    SoftwareTeam,
+    Team,
+)
+from bgk_vuln_radar.models.base import utcnow
+from bgk_vuln_radar.models.finding import OPEN_STATUSES
 from bgk_vuln_radar.schemas.inventory import (
     CountOut,
     GroupCountOut,
     GroupSelection,
     ImportOut,
+    NoiseFilterIn,
+    NoiseFilterOut,
+    NoiseKindOut,
+    Origin,
     SiteRapid7Out,
     SoftwareOut,
     SoftwarePage,
     SoftwareSummaryOut,
     SoftwareTeamOut,
 )
+from bgk_vuln_radar.worker.app import defer_match
 
 router = APIRouter(prefix="/api/sites/{slug}", tags=["inventory"])
 
@@ -130,11 +147,14 @@ async def list_software(
     team: Annotated[str | None, Query(max_length=40)] = None,
     unassigned: bool = False,
     os: bool | None = None,
+    origin: Origin | None = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> SoftwarePage:
     """The site's software entries, filtered; sorted by product, vendor and version."""
     query = _visible(access)
+    if origin is not None:
+        query = query.where(Software.source_id.in_(select(InventorySource.id).where(InventorySource.kind == origin)))
     if q:
         query = query.where(
             or_(
@@ -165,25 +185,46 @@ async def list_software(
         )
     ).all()
     owners: dict[uuid.UUID, list[SoftwareTeamOut]] = {}
+    owner_ids: dict[uuid.UUID, set[uuid.UUID]] = {}
+    sources: dict[uuid.UUID, InventorySource] = {}
     if entries:
-        rows = select(SoftwareTeam.software_id, Team.slug, Team.name, SoftwareTeam.installations).join(
+        rows = select(SoftwareTeam.software_id, Team.id, Team.slug, Team.name, SoftwareTeam.installations).join(
             Team, Team.id == SoftwareTeam.team_id
         )
         rows = rows.where(SoftwareTeam.software_id.in_([entry.id for entry in entries]))
         if not access.whole_site:  # different teams only see their own
             rows = rows.where(SoftwareTeam.team_id.in_(list(access.team_roles)))
-        for software_id, slug, name, installations in await db.execute(rows.order_by(Team.name)):
+        for software_id, team_id, slug, name, installations in await db.execute(rows.order_by(Team.name)):
             owners.setdefault(software_id, []).append(
                 SoftwareTeamOut(slug=slug, name=name, installations=installations)
             )
-    return SoftwarePage(
-        total=total,
-        items=[SoftwareOut.model_validate({**_columns(entry), "teams": owners.get(entry.id, [])}) for entry in entries],
-    )
+            owner_ids.setdefault(software_id, set()).add(team_id)
+        found = await db.scalars(select(InventorySource).where(InventorySource.id.in_({e.source_id for e in entries})))
+        sources = {source.id: source for source in found}
+
+    def out(entry: Software) -> SoftwareOut:
+        source, teams = sources[entry.source_id], owner_ids.get(entry.id, set())
+        return SoftwareOut.model_validate(
+            {
+                **_columns(entry),
+                "teams": owners.get(entry.id, []),
+                "origin": source.kind,
+                "source": source.name,
+                # The caller's teams among the owners decide, as among all of them.
+                "may_change": source.kind == "manual" and access.may_own(teams, teams),
+                "filtered": filtered(entry.type, entry.family, access.site.noise_filter),
+            }
+        )
+
+    return SoftwarePage(total=total, items=[out(entry) for entry in entries])
+
+
+#: Fields of ``SoftwareOut`` that are not the entry's columns.
+_DERIVED = frozenset({"teams", "origin", "source", "may_change", "filtered"})
 
 
 def _columns(entry: Software) -> dict[str, Any]:
-    return {column: getattr(entry, column) for column in SoftwareOut.model_fields if column != "teams"}
+    return {column: getattr(entry, column) for column in SoftwareOut.model_fields if column not in _DERIVED}
 
 
 @router.get("/software/summary")
@@ -213,3 +254,69 @@ async def software_summary(access: Visitor, db: DbSession) -> SoftwareSummaryOut
         unassigned=unassigned,
         last_import=await _last_import(db, access.site.id),
     )
+
+
+async def _noise(db: DbSession, site: Site) -> NoiseFilterOut:
+    with_findings = func.count(distinct(Software.id)).filter(Finding.id.is_not(None))
+    rows = await db.execute(
+        select(Software.type, Software.family, func.count(distinct(Software.id)), with_findings, func.count(Finding.id))
+        .select_from(Software)
+        .outerjoin(Finding, and_(Finding.software_id == Software.id, Finding.status.in_(OPEN_STATUSES)))
+        .where(Software.site_id == site.id, or_(Software.type != "", Software.family != ""))
+        .group_by(Software.type, Software.family)
+    )
+    named = {(item.get("type", ""), item.get("family", "")) for item in site.noise_filter}
+    kinds = {
+        (kind, family): NoiseKindOut(
+            type=kind,
+            family=family,
+            entries=entries,
+            with_findings=affected,
+            findings=findings,
+            in_filter=(kind, family) in named,
+            filtered=filtered(kind, family, site.noise_filter),
+        )
+        for kind, family, entries, affected, findings in rows
+    }
+    for kind, family in named - set(kinds):  # named by the filter, on none of the site's software (yet)
+        kinds[(kind, family)] = NoiseKindOut(
+            type=kind, family=family, entries=0, with_findings=0, findings=0, in_filter=True, filtered=True
+        )
+    order = sorted(kinds.values(), key=lambda k: (not k.in_filter, -k.entries, k.type.lower(), k.family.lower()))
+    return NoiseFilterOut(kinds=order)
+
+
+@router.get("/noise")
+async def get_noise(access: SiteViewer, db: DbSession) -> NoiseFilterOut:
+    """The kinds of software Rapid7 reports on the site, with counts, and those its noise filter leaves out."""
+    return await _noise(db, access.site)
+
+
+@router.put("/noise")
+async def set_noise(body: NoiseFilterIn, request: Request, access: Owner, db: DbSession) -> NoiseFilterOut:
+    """Choose the kinds the site leaves out (its owners); the matching that starts at once takes them out, or
+    back in: whoever switched a kind back on knows what comes back (no news, ``Software.changed_at``)."""
+    before = access.site.noise_filter
+    after = list({(k.type, k.family): {"type": k.type, "family": k.family} for k in body.kinds}.values())
+    access.site.noise_filter = after
+    rows = await db.execute(
+        select(Software.id, Software.type, Software.family).where(Software.site_id == access.site.id)
+    )
+    flipped = [
+        row.id for row in rows if filtered(row.type, row.family, before) != filtered(row.type, row.family, after)
+    ]
+    if flipped:
+        await db.execute(update(Software).where(Software.id.in_(flipped)).values(changed_at=utcnow()))
+    audit.record(
+        db,
+        "site.noise_filter",
+        actor=access.auth.user,
+        context=audit_context(request),
+        target_type="site",
+        target_id=access.site.id,
+        site_id=access.site.id,
+        details={"before": before, "after": after},
+    )
+    await db.commit()
+    await defer_match(request.app.state.jobs, access.site.id)
+    return await _noise(db, access.site)

@@ -44,3 +44,49 @@ SOFTWARE.
 Phase 1 adapts feed download and CVE parsing code from VulnRadar
 (https://github.com/RogoLabs/VulnRadar, MIT licence, see docs/PLAN.md,
 "Reuse from VulnRadar"). Its licence text goes here together with that code.
+
+## Vulnerability data
+
+The radar stores and shows data from these sources; their terms apply to it.
+
+- **CVE Records** (CVE List V5, <https://github.com/CVEProject/cvelistV5>): used per the CVE
+  Program Terms of Use, <https://www.cve.org/Legal/TermsOfUse>. CVE® is a registered trademark
+  of The MITRE Corporation. Records include CISA's ADP Vulnrichment container.
+  `backend/tests/fixtures/cve5/` holds twelve records from it, as test data.
+- **CISA Known Exploited Vulnerabilities catalog**: CC0 1.0 (public domain),
+  <https://github.com/cisagov/kev-data>.
+- **EPSS scores**: published freely and openly by FIRST's EPSS SIG (scores computed by
+  Empirical Security), <https://www.first.org/epss/>.
+- **Ubuntu OVAL** (CVE definitions per release), © Canonical Ltd.,
+  <https://security-metadata.canonical.com/oval/>.
+- **Oracle Linux ELSA OVAL**, © Oracle, <https://linux.oracle.com/security/oval/>.
+- **AlmaLinux OVAL** (ALSA errata), © AlmaLinux OS Foundation,
+  <https://security.almalinux.org/oval/>.
+- **NVD** (API 2.0: scores, CPE configurations, status), <https://nvd.nist.gov/>: "This product
+  uses data from the NVD API but is not endorsed or certified by the NVD." (shown on the Sources
+  page, as NVD's terms ask).
+- **ENISA EU Vulnerability Database (EUVD)**, © European Union Agency for Cybersecurity (ENISA),
+  <https://euvd.enisa.europa.eu/>: the EUVD ID of each CVE and since when ENISA lists it as
+  exploited; the source is named on the Sources page.
+- **BSI CERT-Bund, Warn- und Informationsdienst (WID)**, © Bundesamt für Sicherheit in der
+  Informationstechnik (BSI), <https://wid.cert-bund.de/>: of each public (TLP WHITE) CSAF advisory
+  its ID, title, summary and rating, its CVEs, and the products with version ranges; the source is
+  named on the Sources page.
+- **Metasploit Framework module metadata** (`db/modules_metadata_base.json`), © Rapid7,
+  BSD-3-Clause licence, <https://github.com/rapid7/metasploit-framework>.
+- **Exploit-DB's list of exploits** (`files_exploits.csv`: each entry's number, title, date, type,
+  platform, whether it is verified, and the CVEs it names), © OffSec, from the exploitdb repository
+  (GPL-2.0), <https://gitlab.com/exploit-database/exploitdb>. The exploits themselves are never
+  fetched; the website is linked by number.
+- **Nuclei templates' list of CVEs** (`cves.json`: each template's CVE, name, severity and file),
+  © ProjectDiscovery, MIT licence, <https://github.com/projectdiscovery/nuclei-templates>. The
+  templates themselves are linked, never fetched.
+- **Rapid7 blog** (titles and links of posts on emergent threats and Rapid7's disclosures), ©
+  Rapid7, <https://www.rapid7.com/blog/>; the posts are linked, not copied.
+- **Rapid7 InsightVM vulnerability content** (checks, the CVEs they name, exploit references),
+  © Rapid7, read with BGK's InsightVM licence through the Cloud Integration API and shown only
+  to the radar's users. The Rapid7 Vulnerability & Exploit Database website is linked, never
+  fetched: its terms forbid copying its content.
+
+`backend/tests/fixtures/oval/` holds three small files in these feeds' format, written for
+the tests; their CVE IDs, package names and versions are taken from real advisories.

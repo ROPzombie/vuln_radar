@@ -35,9 +35,6 @@ export function AuditPage(): JSX.Element {
     <Stack gap="lg">
       <Stack gap={4}>
         <Title order={2}>Audit log</Title>
-        <Text c="dimmed">
-          Every sign-in, failed sign-in and change, newest first. Entries cannot be changed or deleted.
-        </Text>
       </Stack>
       <form
         onSubmit={(event) => {

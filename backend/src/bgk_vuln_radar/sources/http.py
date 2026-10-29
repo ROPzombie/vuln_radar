@@ -5,6 +5,7 @@
 - Response bodies are capped while streaming. The cap applies after
   decompression, so a gzip bomb fails the same way as an oversized file.
 - Conditional requests (ETag / Last-Modified) avoid re-downloading unchanged feeds.
+- Large files (the CVE List V5 baseline) are streamed to disk, never held in memory.
 - Transient failures (connection errors, 429, 5xx) are retried with backoff,
   honouring ``Retry-After``. The job queue retries whole runs on top of this.
 - Credentials (e.g. a GitHub token) are attached per host, so a redirect to
@@ -15,9 +16,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import random
-from collections.abc import Awaitable, Callable, Mapping
+import tempfile
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -66,6 +71,17 @@ class FeedResponse:
 
     def json(self) -> Any:
         return json.loads(self.content)
+
+
+@dataclass(frozen=True, slots=True)
+class FeedDownload:
+    """A body streamed to a file. The caller deletes ``path`` when done."""
+
+    url: str
+    path: Path
+    size: int
+    etag: str | None
+    last_modified: str | None
 
 
 def create_feed_http_client(user_agent: str) -> httpx.AsyncClient:
@@ -137,9 +153,63 @@ class FeedClient:
             headers["If-None-Match"] = etag
         if last_modified:
             headers["If-Modified-Since"] = last_modified
+
+        async def once() -> FeedResponse:
+            async with self._open(httpx.URL(url), headers) as response:
+                if response.status_code == 304:
+                    return FeedResponse(str(response.url), 304, b"", etag, last_modified)
+                chunks = [chunk async for chunk in _capped(response, max_bytes)]
+                return FeedResponse(
+                    url=str(response.url),
+                    status=response.status_code,
+                    content=b"".join(chunks),
+                    etag=response.headers.get("etag"),
+                    last_modified=response.headers.get("last-modified"),
+                )
+
+        return await self._retrying(url, once)
+
+    async def download(
+        self, url: str, directory: Path, *, max_bytes: int, prefix: str = "feed-", suffix: str = ""
+    ) -> FeedDownload:
+        """Stream ``url`` into a new file in ``directory``, for bodies too large for memory.
+
+        A failed attempt leaves no file behind.
+
+        Raises:
+            The same as :meth:`get`.
+        """
+        await asyncio.to_thread(directory.mkdir, parents=True, exist_ok=True)
+
+        async def once() -> FeedDownload:
+            fd, name = tempfile.mkstemp(dir=directory, prefix=prefix, suffix=suffix)
+            path = Path(name)
+            try:
+                with os.fdopen(fd, "wb") as out:
+                    async with self._open(httpx.URL(url), {"Accept": "*/*"}) as response:
+                        if response.status_code == 304:
+                            raise FeedError(f"GET {url} answered 304 to an unconditional request")
+                        size = 0
+                        async for chunk in _capped(response, max_bytes):
+                            out.write(chunk)
+                            size += len(chunk)
+                        return FeedDownload(
+                            url=str(response.url),
+                            path=path,
+                            size=size,
+                            etag=response.headers.get("etag"),
+                            last_modified=response.headers.get("last-modified"),
+                        )
+            except BaseException:
+                await asyncio.to_thread(path.unlink, missing_ok=True)
+                raise
+
+        return await self._retrying(url, once)
+
+    async def _retrying[T](self, url: str, once: Callable[[], Awaitable[T]]) -> T:
         for attempt in range(1, self._attempts + 1):
             try:
-                return await self._get_once(httpx.URL(url), headers, max_bytes)
+                return await once()
             except (httpx.TransportError, _Retryable) as exc:
                 if attempt == self._attempts:
                     raise FeedError(f"GET {url} failed after {attempt} attempts: {exc!r}") from exc
@@ -149,40 +219,41 @@ class FeedClient:
                 await self._sleep(min(wait, MAX_RETRY_WAIT_SECONDS))
         raise AssertionError("unreachable")
 
-    async def _get_once(self, url: httpx.URL, headers: dict[str, str], max_bytes: int) -> FeedResponse:
+    @asynccontextmanager
+    async def _open(self, url: httpx.URL, headers: dict[str, str]) -> AsyncIterator[httpx.Response]:
+        """The response at the end of the redirect chain, every hop checked.
+
+        Yields a 2xx response, or a 304 to a conditional request; raises for
+        everything else.
+        """
         for _ in range(MAX_REDIRECTS + 1):
             self._check(url)
             request_headers = {**headers, **self._auth_headers.get(url.host, {})}
             async with self._http.stream("GET", url, headers=request_headers) as response:
                 # Before the redirect check: httpx counts every 3xx, 304 included, as is_redirect.
-                if response.status_code == 304:
-                    return FeedResponse(
-                        str(url), 304, b"", headers.get("If-None-Match"), headers.get("If-Modified-Since")
-                    )
-                if response.has_redirect_location:
-                    url = url.join(response.headers["location"])
-                    continue
-                if response.is_redirect:
-                    raise FeedError(f"GET {url} answered {response.status_code} without a usable Location")
-                if response.status_code in RETRY_STATUSES:
-                    raise _Retryable(f"HTTP {response.status_code}", _retry_after(response))
-                if response.status_code >= 400:
-                    raise FeedHTTPError(str(url), response.status_code)
-                declared = response.headers.get("content-length", "")
-                if declared.isdigit() and int(declared) > max_bytes:
-                    raise FeedTooLarge(f"GET {url}: {declared} bytes announced, limit {max_bytes}")
-                chunks: list[bytes] = []
-                size = 0
-                async for chunk in response.aiter_bytes():
-                    size += len(chunk)
-                    if size > max_bytes:
-                        raise FeedTooLarge(f"GET {url}: more than {max_bytes} bytes")
-                    chunks.append(chunk)
-                return FeedResponse(
-                    url=str(url),
-                    status=response.status_code,
-                    content=b"".join(chunks),
-                    etag=response.headers.get("etag"),
-                    last_modified=response.headers.get("last-modified"),
-                )
+                if response.status_code != 304:
+                    if response.has_redirect_location:
+                        url = url.join(response.headers["location"])
+                        continue
+                    if response.is_redirect:
+                        raise FeedError(f"GET {url} answered {response.status_code} without a usable Location")
+                    if response.status_code in RETRY_STATUSES:
+                        raise _Retryable(f"HTTP {response.status_code}", _retry_after(response))
+                    if response.status_code >= 400:
+                        raise FeedHTTPError(str(url), response.status_code)
+                yield response
+                return
         raise FeedError(f"GET {url}: more than {MAX_REDIRECTS} redirects")
+
+
+async def _capped(response: httpx.Response, max_bytes: int) -> AsyncIterator[bytes]:
+    """The (decompressed) body in chunks; fails as soon as it exceeds ``max_bytes``."""
+    declared = response.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > max_bytes:
+        raise FeedTooLarge(f"GET {response.url}: {declared} bytes announced, limit {max_bytes}")
+    size = 0
+    async for chunk in response.aiter_bytes():
+        size += len(chunk)
+        if size > max_bytes:
+            raise FeedTooLarge(f"GET {response.url}: more than {max_bytes} bytes")
+        yield chunk

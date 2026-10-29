@@ -3,11 +3,16 @@ continuously and shown in the UI.
 
 - ``ok``: last success within twice the expected interval.
 - ``stale``: no success for longer than that.
-- ``failing``: three or more failed runs in a row.
+- ``failing``: three or more failed runs in a row, or any failure of a source
+  that never succeeded (its first run must not hide behind ``never_run``).
 - ``never_run`` / ``disabled``: as named.
 
+``running_since`` tells, independently of the status, that a run is in
+progress: its lease is alive (``sources/runner.py``).
+
 ``anomaly`` flags a run that saw far fewer records than usual (less than a tenth
-of the 7-day median), which often means a truncated or changed feed.
+of the 7-day median), which often means a truncated or changed feed. Only for
+feeds that deliver full snapshots (``Connector.steady_volume``).
 """
 
 from __future__ import annotations
@@ -41,10 +46,15 @@ class SourceHealth:
     consecutive_failures: int
     last_error: str | None
     anomaly: bool
+    running_since: datetime | None = None
 
 
 def evaluate(
-    connector: type[Connector], state: SourceState | None, now: datetime, median_seen: float | None
+    connector: type[Connector],
+    state: SourceState | None,
+    now: datetime,
+    median_seen: float | None,
+    running_since: datetime | None = None,
 ) -> SourceHealth:
     """Health of one source from its state row (``None`` if it never ran)."""
     enabled = state.enabled if state else True
@@ -53,7 +63,7 @@ def evaluate(
     status: HealthStatus
     if not enabled:
         status = "disabled"
-    elif failures >= FAILING_AFTER:
+    elif failures >= FAILING_AFTER or (failures and last_success is None):
         status = "failing"
     elif last_success is None:
         status = "never_run"
@@ -62,7 +72,13 @@ def evaluate(
     else:
         status = "ok"
     seen = state.records_last_run if state else None
-    anomaly = median_seen is not None and median_seen >= 10 and seen is not None and seen < median_seen / 10
+    anomaly = (
+        connector.steady_volume
+        and median_seen is not None
+        and median_seen >= 10
+        and seen is not None
+        and seen < median_seen / 10
+    )
     return SourceHealth(
         name=connector.name,
         title=connector.title,
@@ -76,6 +92,8 @@ def evaluate(
         consecutive_failures=failures,
         last_error=state.last_error if state else None,
         anomaly=anomaly,
+        # A run marked as running whose lease has lapsed is dead, not running.
+        running_since=running_since if state and state.lease_until and state.lease_until > now else None,
     )
 
 
@@ -92,4 +110,12 @@ async def median_records_seen(db: AsyncSession, now: datetime) -> dict[str, floa
 async def all_health(db: AsyncSession, connectors: list[type[Connector]], now: datetime) -> list[SourceHealth]:
     states = {s.name: s for s in (await db.scalars(select(SourceState))).all()}
     medians = await median_records_seen(db, now)
-    return [evaluate(c, states.get(c.name), now, medians.get(c.name)) for c in connectors]
+    running = {
+        source: started
+        for source, started in await db.execute(
+            select(IngestRun.source, func.max(IngestRun.started_at))
+            .where(IngestRun.status == "running")
+            .group_by(IngestRun.source)
+        )
+    }
+    return [evaluate(c, states.get(c.name), now, medians.get(c.name), running.get(c.name)) for c in connectors]

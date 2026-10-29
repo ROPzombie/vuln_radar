@@ -7,14 +7,15 @@ from typing import Annotated
 import httpx
 import pytest
 from fastapi import Depends
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from bgk_vuln_radar.api.deps import SiteAccess, site_access
 from bgk_vuln_radar.core.settings import Settings
-from bgk_vuln_radar.models import AppUser, AuditLog
+from bgk_vuln_radar.models import AppUser, AuditLog, InventorySource, Site, Software, SoftwareTeam, Team
+from matching_scenario import add_software
 
-from conftest import create_site, login, sign_in_as
+from conftest import create_site, create_team, login, sign_in_as
 
 pytestmark = pytest.mark.db
 
@@ -190,3 +191,33 @@ async def test_deactivating_a_user_ends_their_sessions(
         f"/api/users/{self_id}", json={"is_active": False}, headers={"X-CSRF-Token": str(info["csrf_token"])}
     )
     assert refused.status_code == 400
+
+
+async def test_admins_delete_a_site_with_everything_of_it(
+    client: httpx.AsyncClient,
+    make_admin,  # type: ignore[no-untyped-def]
+    sessionmaker: async_sessionmaker[AsyncSession],
+    settings: Settings,
+) -> None:
+    await create_site(sessionmaker, "bga")
+    test = await create_site(sessionmaker, "test", "Test site")
+    linux = await create_team(sessionmaker, test, "linux")
+    await add_software(
+        sessionmaker, test, [("Ubuntu", "openssh-client", "1:8.9p1-3ubuntu0.6", "Ubuntu Linux 22.04")], team_id=linux
+    )
+    csrf = await sign_in_as(client, sessionmaker, settings, name="owner", site_roles={"test": "owner"})
+    refused = await client.delete("/api/sites/test", headers={"X-CSRF-Token": csrf})
+    assert refused.status_code == 403, "owners do not delete their site"
+
+    info = await login(client, await make_admin())
+    headers = {"X-CSRF-Token": str(info["csrf_token"])}
+    assert (await client.delete("/api/sites/test", headers=headers)).status_code == 204
+    assert (await client.delete("/api/sites/test", headers=headers)).status_code == 404
+    assert [site["slug"] for site in (await client.get("/api/sites")).json()] == ["bga"]
+    async with sessionmaker() as db:
+        for model in (Team, InventorySource, Software, SoftwareTeam):
+            assert await db.scalar(select(func.count()).select_from(model)) == 0, model.__name__
+        assert await db.scalar(select(func.count()).select_from(Site)) == 1
+        entry = await db.scalar(select(AuditLog).where(AuditLog.action == "site.delete"))
+    assert entry is not None and entry.site_id == test
+    assert entry.details == {"slug": "test", "name": "Test site", "software": 1, "findings": 0}

@@ -6,7 +6,15 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from bgk_vuln_radar.schemas.common import Description, Name, RequestModel, ResponseModel, Slug
+from bgk_vuln_radar.schemas.common import (
+    Description,
+    Mailboxes,
+    MailLanguage,
+    Name,
+    RequestModel,
+    ResponseModel,
+    Slug,
+)
 
 TeamRole = Literal["viewer", "analyst"]
 
@@ -28,6 +36,8 @@ class TeamCreate(RequestModel):
 class TeamUpdate(RequestModel):
     name: Name | None = None
     description: Description | None = None
+    mailboxes: Mailboxes | None = None
+    mail_language: MailLanguage | None = None
 
 
 class TeamOut(ResponseModel):
@@ -42,6 +52,10 @@ class TeamOut(ResponseModel):
     role: TeamRole | None
     #: Rapid7 asset groups: the team owns the software of the site's machines in them.
     rapid7_groups: list[str]
+    #: Shared mailboxes for the digest and the P1 mails of the team's software.
+    mailboxes: list[str]
+    #: The language of the mails to the shared mailboxes.
+    mail_language: MailLanguage
 
 
 class TeamMemberOut(ResponseModel):

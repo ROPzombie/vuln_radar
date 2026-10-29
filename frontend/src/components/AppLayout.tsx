@@ -9,6 +9,7 @@ import {
   IconKey,
   IconListDetails,
   IconLogout,
+  IconMail,
   IconPackages,
   IconRadar,
   IconSearch,
@@ -20,6 +21,7 @@ import { type JSX, type ReactNode, useState } from "react";
 
 import { logout, sessionQuery } from "../api/session";
 import { ChangePassword } from "./ChangePassword";
+import { MailSettings } from "./MailSettings";
 
 type NavPath =
   | "/"
@@ -76,6 +78,7 @@ export function AppLayout(): JSX.Element {
   const navigate = useNavigate();
   const [signingOut, setSigningOut] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
+  const [choosingMail, setChoosingMail] = useState(false);
 
   async function signOut() {
     setSigningOut(true);
@@ -118,6 +121,14 @@ export function AppLayout(): JSX.Element {
                     Change password
                   </Menu.Item>
                 )}
+                <Menu.Item
+                  leftSection={<IconMail size={16} />}
+                  onClick={() => {
+                    setChoosingMail(true);
+                  }}
+                >
+                  E-mail notifications
+                </Menu.Item>
                 <Menu.Item leftSection={<IconLogout size={16} />} onClick={() => void signOut()}>
                   Sign out
                 </Menu.Item>
@@ -154,6 +165,16 @@ export function AppLayout(): JSX.Element {
             setChangingPassword(false);
           }}
         />
+      </Modal>
+      <Modal
+        opened={choosingMail}
+        onClose={() => {
+          setChoosingMail(false);
+        }}
+        title="E-mail notifications"
+        size="lg"
+      >
+        {choosingMail && <MailSettings />}
       </Modal>
     </div>
   );

@@ -11,6 +11,8 @@ from bgk_vuln_radar.schemas.common import ResponseModel
 class SourceHealthOut(ResponseModel):
     name: str
     title: str
+    #: What the feed's terms ask to show with its data (NVD's); empty for the others.
+    notice: str
     status: Literal["ok", "stale", "failing", "never_run", "disabled"]
     enabled: bool
     interval_seconds: int
@@ -22,6 +24,10 @@ class SourceHealthOut(ResponseModel):
     #: Admins only; others get null.
     last_error: str | None
     anomaly: bool
+    #: Start of the run in progress, if one is.
+    running_since: datetime | None
+    #: A retry of a failed run waits in the queue until then ("Run now" moves it to now).
+    waiting_until: datetime | None = None
 
 
 class IngestRunOut(ResponseModel):
@@ -37,5 +43,5 @@ class IngestRunOut(ResponseModel):
 
 
 class RunRequested(ResponseModel):
-    #: False if a run of this source was already waiting in the queue.
+    #: False if a run of this source was already queued for now.
     queued: bool

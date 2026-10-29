@@ -1,0 +1,86 @@
+{
+ "exploit_windows/smb/ms17_010_eternalblue": {
+  "name": "MS17-010 EternalBlue SMB Remote Windows Kernel Pool Corruption",
+  "fullname": "exploit/windows/smb/ms17_010_eternalblue",
+  "type": "exploit",
+  "rank": 200,
+  "disclosure_date": "2017-03-14",
+  "check": true,
+  "mod_time": "2025-06-06 12:39:33 +0000",
+  "references": [
+   "MSB-MS17-010",
+   "CVE-2017-0143",
+   "CVE-2017-0144",
+   "CVE-2017-0145",
+   "CVE-2017-0146",
+   "CVE-2017-0147",
+   "CVE-2017-0148",
+   "URL-https://github.com/RiskSense-Ops/MS17-010",
+   "URL-https://risksense.com/wp-content/uploads/2018/05/White-Paper_Eternal-Blue.pdf",
+   "EDB-42030",
+   "ATT&CK-T1059",
+   "ATT&CK-T1068",
+   "ATT&CK-T1210"
+  ],
+  "path": "/modules/exploits/windows/smb/ms17_010_eternalblue.rb",
+  "ref_name": "windows/smb/ms17_010_eternalblue",
+  "description": "This module is a port of the Equation Group ETERNALBLUE exploit, part of\n          the FuzzBunch toolkit released by Sha"
+ },
+ "auxiliary_scanner/http/log4shell_scanner": {
+  "name": "Log4Shell HTTP Scanner",
+  "fullname": "auxiliary/scanner/http/log4shell_scanner",
+  "type": "auxiliary",
+  "rank": 300,
+  "disclosure_date": "2021-12-09",
+  "check": false,
+  "mod_time": "2022-04-06 09:04:26 +0000",
+  "references": [
+   "CVE-2021-44228",
+   "CVE-2021-45046",
+   "URL-https://attackerkb.com/topics/in9sPR2Bzt/cve-2021-44228-log4shell/rapid7-analysis",
+   "URL-https://logging.apache.org/log4j/2.x/security.html"
+  ],
+  "path": "/modules/auxiliary/scanner/http/log4shell_scanner.rb",
+  "ref_name": "scanner/http/log4shell_scanner",
+  "description": "Versions of Apache Log4j2 impacted by CVE-2021-44228 which allow JNDI features used in configuration,\n        log messag"
+ },
+ "post_android/local/koffee": {
+  "name": "KOFFEE - Kia OFFensivE Exploit",
+  "fullname": "post/android/local/koffee",
+  "type": "post",
+  "rank": 300,
+  "disclosure_date": "2020-12-02",
+  "check": false,
+  "mod_time": "2023-02-03 18:12:53 +0000",
+  "references": [
+   "CVE-2020-8539",
+   "URL-https://sowhat.iit.cnr.it/pdf/IIT-20-2020.pdf"
+  ],
+  "path": "/modules/post/android/local/koffee.rb",
+  "ref_name": "android/local/koffee",
+  "description": "This module exploits CVE-2020-8539, which is an arbitrary code execution vulnerability that allows an to\n          attac"
+ },
+ "auxiliary_admin/appletv/appletv_display_image": {
+  "name": "Apple TV Image Remote Control",
+  "fullname": "auxiliary/admin/appletv/appletv_display_image",
+  "type": "auxiliary",
+  "rank": 300,
+  "disclosure_date": null,
+  "check": false,
+  "mod_time": "2026-03-26 20:17:21 +0000",
+  "references": [
+   "URL-http://nto.github.io/AirPlay.html"
+  ],
+  "path": "/modules/auxiliary/admin/appletv/appletv_display_image.rb",
+  "ref_name": "admin/appletv/appletv_display_image",
+  "description": "This module will show an image on an AppleTV device for a period of time.\n          Some AppleTV devices are actually pa"
+ },
+ "exploit_broken/no_fullname": {
+  "name": "Broken entry",
+  "type": "exploit",
+  "rank": 600,
+  "references": [
+   "CVE-2026-0001"
+  ]
+ }
+}

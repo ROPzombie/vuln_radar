@@ -253,7 +253,12 @@ export interface paths {
         get: operations["get_site_api_sites__slug__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete Site
+         * @description Delete a site and everything of it: teams, members, software, findings, Rapid7 asset groups and
+         *     detections. The audit log keeps its entries. Admins only.
+         */
+        delete: operations["delete_site_api_sites__slug__delete"];
         options?: never;
         head?: never;
         /** Update Site */
@@ -465,7 +470,11 @@ export interface paths {
          */
         get: operations["list_software_api_sites__slug__software_get"];
         put?: never;
-        post?: never;
+        /**
+         * Add Software
+         * @description Add software by hand, one entry or many (pasted lines); each listed already gets the teams too.
+         */
+        post: operations["add_software_api_sites__slug__software_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -484,6 +493,450 @@ export interface paths {
          * @description Totals of what the caller sees: entries, installations, platforms, exposures.
          */
         get: operations["software_summary_api_sites__slug__software_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sites/{slug}/noise": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Noise
+         * @description The kinds of software Rapid7 reports on the site, with counts, and those its noise filter leaves out.
+         */
+        get: operations["get_noise_api_sites__slug__noise_get"];
+        /**
+         * Set Noise
+         * @description Choose the kinds the site leaves out (its owners); the matching that starts at once takes them out, or
+         *     back in: whoever switched a kind back on knows what comes back (no news, ``Software.changed_at``).
+         */
+        put: operations["set_noise_api_sites__slug__noise_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sites/{slug}/software/{software_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change Software
+         * @description Change software added by hand: what it is, its teams, the note, the day to confirm it.
+         */
+        put: operations["change_software_api_sites__slug__software__software_id__put"];
+        post?: never;
+        /**
+         * Remove Software
+         * @description Remove software added by hand; its findings resolve with the next matching ("software removed").
+         */
+        delete: operations["remove_software_api_sites__slug__software__software_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sites/{slug}/lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Software Lists
+         * @description The site's lists of software from files; members of teams see their teams' lists.
+         */
+        get: operations["software_lists_api_sites__slug__lists_get"];
+        put?: never;
+        /**
+         * Import List
+         * @description Import a list of software (rows the browser read from a file): it replaces the list of that name.
+         */
+        post: operations["import_list_api_sites__slug__lists_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sites/{slug}/lists/{list_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove List
+         * @description Remove a list and its software; their findings resolve with the next matching.
+         */
+        delete: operations["remove_list_api_sites__slug__lists__list_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sites/{slug}/findings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Findings
+         * @description The site's findings the caller may see, filtered; most urgent first.
+         */
+        get: operations["list_findings_api_sites__slug__findings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sites/{slug}/findings/by-software": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Findings By Software
+         * @description The findings the filters select, by software entry: their counts, and the version that fixes them;
+         *     the most urgent first, then the most findings.
+         */
+        get: operations["findings_by_software_api_sites__slug__findings_by_software_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sites/{slug}/findings/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Findings Summary
+         * @description Counts of the open findings the caller sees (neither settled by triage nor resolved).
+         */
+        get: operations["findings_summary_api_sites__slug__findings_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sites/{slug}/findings/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Findings
+         * @description The findings the filters select, most urgent first, as CSV for Excel in German: semicolons, decimal
+         *     commas, UTF-8 with a byte order mark; each with a link to it. At most ``MAX_EXPORT``.
+         */
+        get: operations["export_findings_api_sites__slug__findings_export_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sites/{slug}/radar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Radar
+         * @description The news of the last ``hours``, the digest's view live: findings new, back again, raised to P1 or P2, or
+         *     open again after an accepted risk ran out, by software entry, the most urgent first. What triage settled
+         *     is left out: it is no news to anyone.
+         */
+        get: operations["radar_api_sites__slug__radar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sites/{slug}/findings/{finding_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Finding
+         * @description One finding with the statements that decided it.
+         */
+        get: operations["get_finding_api_sites__slug__findings__finding_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sites/{slug}/findings/triage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Triage Findings
+         * @description Give findings a status (``triage.py``): those named, or all open ones of a software entry. Analysts for
+         *     their teams' software, the site's analysts and owners for all of it; only the site's owners accept a risk.
+         */
+        post: operations["triage_findings_api_sites__slug__findings_triage_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vulnerabilities/{vuln_id}/findings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Vulnerability Findings
+         * @description Does it affect us? The caller's findings of this vulnerability (a CVE, or its EUVD ID), in every site they
+         *     may see.
+         */
+        get: operations["vulnerability_findings_api_vulnerabilities__vuln_id__findings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sites/{slug}/identity/unmapped": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Unmapped
+         * @description Software names that name no known product, most installations first.
+         */
+        get: operations["list_unmapped_api_sites__slug__identity_unmapped_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sites/{slug}/identity/gaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Gaps
+         * @description Products whose CVEs InsightVM finds on the site's machines while no software of the site maps to them.
+         */
+        get: operations["list_gaps_api_sites__slug__identity_gaps_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sites/{slug}/identity/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Rules
+         * @description The site's mapping rules; team members see those for their teams' software.
+         */
+        get: operations["list_rules_api_sites__slug__identity_rules_get"];
+        put?: never;
+        /**
+         * Create Rule
+         * @description Decide about a software name: it is these products, or it is to be ignored. Replaces an earlier rule.
+         */
+        post: operations["create_rule_api_sites__slug__identity_rules_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sites/{slug}/identity/rules/{rule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Rule */
+        delete: operations["delete_rule_api_sites__slug__identity_rules__rule_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/identity/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Products
+         * @description Products the vulnerability data names (vendor or product containing ``q``), most CVEs first.
+         */
+        get: operations["search_products_api_identity_products_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/mail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Mail
+         * @description The caller's mail: their address, and their choice for each site and team they may see.
+         */
+        get: operations["my_mail_api_me_mail_get"];
+        /**
+         * Choose Mail
+         * @description Switch the digest and the P1 mails of a site or team on or off for the caller.
+         */
+        put: operations["choose_mail_api_me_mail_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/mail/language": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose Mail Language
+         * @description The language of the caller's mails: English or German.
+         */
+        put: operations["choose_mail_language_api_me_mail_language_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sites/{slug}/mail/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Digest
+         * @description The digest of the site, or of one of its teams, as it would go out now (in the caller's language).
+         */
+        get: operations["preview_digest_api_sites__slug__mail_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sites/{slug}/mail/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mail Log
+         * @description The latest digests and P1 mails of the site and its teams, with how sending went (owners).
+         */
+        get: operations["mail_log_api_sites__slug__mail_log_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -603,7 +1056,7 @@ export interface paths {
         put?: never;
         /**
          * Request Run
-         * @description Queue a run now instead of waiting for the schedule.
+         * @description Queue a run now instead of waiting for the schedule; a waiting retry is moved to now.
          */
         post: operations["request_run_api_sources__name__run_post"];
         delete?: never;
@@ -714,6 +1167,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/vulnerabilities/{vuln_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Vulnerability
+         * @description One vulnerability by ID (``CVE-2024-3400``, or its EUVD ID), merged from every feed.
+         */
+        get: operations["get_vulnerability_api_vulnerabilities__vuln_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/advisories/{advisory_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Advisory
+         * @description A BSI WID advisory by ID, with its CVEs and the caller's open findings of each.
+         */
+        get: operations["get_advisory_api_advisories__advisory_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/audit": {
         parameters: {
             query?: never;
@@ -756,6 +1249,125 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AddedSoftwareIn
+         * @description Software Rapid7 does not see, added by hand: an appliance, a service.
+         */
+        AddedSoftwareIn: {
+            /** Vendor */
+            vendor: string;
+            /** Product */
+            product: string;
+            /**
+             * Version
+             * @default
+             */
+            version: string;
+            /**
+             * Platform
+             * @default
+             */
+            platform: string;
+            /**
+             * Exposure
+             * @default unknown
+             * @enum {string}
+             */
+            exposure: "internet-facing" | "dmz" | "internal" | "unknown";
+            /**
+             * Installations
+             * @default 1
+             */
+            installations: number;
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+            /** Review By */
+            review_by?: string | null;
+        };
+        /**
+         * AdvisoryCveOut
+         * @description A CVE an advisory names, with the caller's open findings of it ("does it affect us?").
+         */
+        AdvisoryCveOut: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string | null;
+            /** Cvss Score */
+            cvss_score: number | null;
+            /** Cvss Severity */
+            cvss_severity: string | null;
+            /** Kev */
+            kev: boolean;
+            /** Open Findings */
+            open_findings: number;
+        };
+        /**
+         * AdvisoryOut
+         * @description A BSI WID advisory (``WID-SEC-W-2026-1437``): what BSI wrote, its CVEs and products, and its page.
+         */
+        AdvisoryOut: {
+            /** Id */
+            id: string;
+            /** Source */
+            source: string;
+            /** Title */
+            title: string;
+            /** Summary */
+            summary: string;
+            /** Severity */
+            severity: string | null;
+            /** Published */
+            published: string | null;
+            /** Updated */
+            updated: string | null;
+            /** Link */
+            link: string;
+            /** Products */
+            products: components["schemas"]["AdvisoryProductOut"][];
+            /** Cves */
+            cves: components["schemas"]["AdvisoryCveOut"][];
+        };
+        /**
+         * AdvisoryProductOut
+         * @description A product an advisory names with a version range.
+         */
+        AdvisoryProductOut: {
+            /** Vendor */
+            vendor: string;
+            /** Product */
+            product: string;
+        };
+        /** AffectedOut */
+        AffectedOut: {
+            /** Origin */
+            origin: string;
+            /** Key Type */
+            key_type: string;
+            /** Key */
+            key: string;
+            /** Vendor */
+            vendor: string | null;
+            /** Product */
+            product: string | null;
+            /** Package Name */
+            package_name: string | null;
+            /** Collection Url */
+            collection_url: string | null;
+            /** Platforms */
+            platforms: string[];
+            /** Default Status */
+            default_status: string | null;
+            /** Ranges */
+            ranges: components["schemas"]["VersionInterval"][];
+            /** Quality */
+            quality: string;
+            /** Note */
+            note: string | null;
+        };
         /** AuditEntryOut */
         AuditEntryOut: {
             /** Id */
@@ -801,12 +1413,353 @@ export interface components {
             /** Entries */
             entries: number;
         };
+        /** CvssOut */
+        CvssOut: {
+            /** Score */
+            score: number;
+            /** Version */
+            version: string;
+            /** Vector */
+            vector: string | null;
+            /** Severity */
+            severity: string | null;
+            /** Provider */
+            provider: string;
+        };
+        /** EpssOut */
+        EpssOut: {
+            /** Score */
+            score: number;
+            /** Percentile */
+            percentile: number;
+            /** Scored On */
+            scored_on: string | null;
+            /** Previous Score */
+            previous_score: number | null;
+            /** Previous Scored On */
+            previous_scored_on: string | null;
+        };
+        /**
+         * EuvdOut
+         * @description The CVE in ENISA's EU Vulnerability Database.
+         */
+        EuvdOut: {
+            /** Euvd Id */
+            euvd_id: string;
+            /** Exploited Since */
+            exploited_since: string | null;
+        };
+        /**
+         * EvidenceOut
+         * @description One statement that decided the finding.
+         */
+        EvidenceOut: {
+            /** Feed */
+            feed: string;
+            /** Feed Title */
+            feed_title: string;
+            /** Key */
+            key: string;
+            /** Origin */
+            origin?: string | null;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "affected" | "not_affected" | "unknown";
+            /** Installed */
+            installed?: string | null;
+            /** Fixed */
+            fixed?: string | null;
+            /** Interval */
+            interval?: {
+                [key: string]: string;
+            } | null;
+            /** Advisory */
+            advisory?: string | null;
+            /** Severity */
+            severity?: string | null;
+            /** Note */
+            note?: string | null;
+            /** Via */
+            via?: ("rule" | "alias" | "base") | null;
+        };
+        /**
+         * ExploitOut
+         * @description A public exploit: a Metasploit module (from Rapid7's content or the framework's metadata), an
+         *     Exploit-DB entry (from Rapid7's content or Exploit-DB's own list), or a Nuclei template (ProjectDiscovery's).
+         */
+        ExploitOut: {
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "metasploit" | "exploitdb" | "nuclei";
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Rank */
+            rank: string;
+            /** Skill Level */
+            skill_level: string;
+            /**
+             * Module Type
+             * @default
+             */
+            module_type: string;
+            /** Check */
+            check?: boolean | null;
+            /**
+             * Severity
+             * @default
+             */
+            severity: string;
+            /**
+             * Exploit Type
+             * @default
+             */
+            exploit_type: string;
+            /** Verified */
+            verified?: boolean | null;
+        };
         /** ExposureUpdate */
         ExposureUpdate: {
             /** Group */
             group: string;
             /** Exposure */
             exposure: ("internet-facing" | "dmz" | "internal") | null;
+        };
+        /** FindingDetailOut */
+        FindingDetailOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Vuln Id */
+            vuln_id: string;
+            /** Title */
+            title: string | null;
+            /** Cvss Score */
+            cvss_score: number | null;
+            /** Cvss Severity */
+            cvss_severity: string | null;
+            /** Epss */
+            epss: number | null;
+            /** Kev */
+            kev: boolean;
+            /**
+             * Priority
+             * @enum {string}
+             */
+            priority: "P1" | "P2" | "P3" | "P4";
+            /** Priority Reason */
+            priority_reason: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "affected" | "unknown";
+            /**
+             * Confidence
+             * @enum {string}
+             */
+            confidence: "confirmed" | "probable" | "possible";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "acknowledged" | "in_progress" | "mitigated" | "not_affected" | "risk_accepted" | "resolved";
+            /** Status Reason */
+            status_reason: string | null;
+            /** Triaged By */
+            triaged_by: string | null;
+            /** Triaged At */
+            triaged_at: string | null;
+            /** Review By */
+            review_by: string | null;
+            /** Is Baseline */
+            is_baseline: boolean;
+            /**
+             * First Seen
+             * Format: date-time
+             */
+            first_seen: string;
+            /** Resolved At */
+            resolved_at: string | null;
+            /** Fixed */
+            fixed: string | null;
+            /** Source */
+            source: string | null;
+            /** Note */
+            note: string | null;
+            /** Confirmed By */
+            confirmed_by: "rapid7" | null;
+            rapid7: components["schemas"]["Rapid7CoverageOut"];
+            software: components["schemas"]["FindingSoftwareOut"];
+            /** Description */
+            description: string;
+            /** Published At */
+            published_at: string | null;
+            /** Attack Vector */
+            attack_vector: string | null;
+            /** Evidence */
+            evidence: components["schemas"]["EvidenceOut"][];
+            rapid7_content: components["schemas"]["Rapid7ContentOut"];
+            euvd: components["schemas"]["EuvdOut"] | null;
+            msrc?: components["schemas"]["MsrcOut"] | null;
+            /** May Triage */
+            may_triage: boolean;
+            /** May Accept Risk */
+            may_accept_risk: boolean;
+        };
+        /** FindingOut */
+        FindingOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Vuln Id */
+            vuln_id: string;
+            /** Title */
+            title: string | null;
+            /** Cvss Score */
+            cvss_score: number | null;
+            /** Cvss Severity */
+            cvss_severity: string | null;
+            /** Epss */
+            epss: number | null;
+            /** Kev */
+            kev: boolean;
+            /**
+             * Priority
+             * @enum {string}
+             */
+            priority: "P1" | "P2" | "P3" | "P4";
+            /** Priority Reason */
+            priority_reason: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "affected" | "unknown";
+            /**
+             * Confidence
+             * @enum {string}
+             */
+            confidence: "confirmed" | "probable" | "possible";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "acknowledged" | "in_progress" | "mitigated" | "not_affected" | "risk_accepted" | "resolved";
+            /** Status Reason */
+            status_reason: string | null;
+            /** Triaged By */
+            triaged_by: string | null;
+            /** Triaged At */
+            triaged_at: string | null;
+            /** Review By */
+            review_by: string | null;
+            /** Is Baseline */
+            is_baseline: boolean;
+            /**
+             * First Seen
+             * Format: date-time
+             */
+            first_seen: string;
+            /** Resolved At */
+            resolved_at: string | null;
+            /** Fixed */
+            fixed: string | null;
+            /** Source */
+            source: string | null;
+            /** Note */
+            note: string | null;
+            /** Confirmed By */
+            confirmed_by: "rapid7" | null;
+            rapid7: components["schemas"]["Rapid7CoverageOut"];
+            software: components["schemas"]["FindingSoftwareOut"];
+        };
+        /** FindingPage */
+        FindingPage: {
+            /** Total */
+            total: number;
+            /** Items */
+            items: components["schemas"]["FindingOut"][];
+        };
+        /** FindingSoftwareOut */
+        FindingSoftwareOut: {
+            /** Id */
+            id: string | null;
+            /** Vendor */
+            vendor: string;
+            /** Product */
+            product: string;
+            /** Version */
+            version: string;
+            /** Platform */
+            platform: string;
+            /** Exposure */
+            exposure: ("internet-facing" | "dmz" | "internal" | "unknown") | null;
+            /** Installations */
+            installations: number | null;
+            /** Teams */
+            teams: components["schemas"]["SoftwareTeamOut"][];
+        };
+        /**
+         * FindingSummaryOut
+         * @description What the caller sees of the site's open findings.
+         */
+        FindingSummaryOut: {
+            /** Open */
+            open: number;
+            /** P1 */
+            p1: number;
+            /** P2 */
+            p2: number;
+            /** P3 */
+            p3: number;
+            /** P4 */
+            p4: number;
+            /** Kev */
+            kev: number;
+            /** Confirmed */
+            confirmed: number;
+            /** Probable */
+            probable: number;
+            /** Detected */
+            detected: number;
+            /** No Check */
+            no_check: number;
+            /** Rapid7 Loaded */
+            rapid7_loaded: boolean;
+            /** Matched At */
+            matched_at: string | null;
+        };
+        /**
+         * GapOut
+         * @description A product whose CVEs InsightVM finds on the site's machines, with no software of the site mapped to it.
+         */
+        GapOut: {
+            /** Vendor */
+            vendor: string;
+            /** Product */
+            product: string;
+            /** Shown Vendor */
+            shown_vendor: string;
+            /** Shown Product */
+            shown_product: string;
+            /** Keys */
+            keys: string[];
+            /** Cves */
+            cves: number;
+            /** Machines */
+            machines: number;
+            /** Examples */
+            examples: string[];
         };
         /** GroupCountOut */
         GroupCountOut: {
@@ -855,6 +1808,8 @@ export interface components {
             missing: number;
             /** Message */
             message: string | null;
+            /** Imported By */
+            imported_by?: string | null;
         };
         /** IngestRunOut */
         IngestRunOut: {
@@ -880,6 +1835,56 @@ export interface components {
             /** Message */
             message: string | null;
         };
+        /** KevOut */
+        KevOut: {
+            /** Name */
+            name: string;
+            /** Date Added */
+            date_added: string | null;
+            /** Due Date */
+            due_date: string | null;
+            /** Known Ransomware */
+            known_ransomware: boolean;
+            /** Required Action */
+            required_action: string;
+            /** Notes */
+            notes: string;
+        };
+        /** ListRowIn */
+        ListRowIn: {
+            /** Vendor */
+            vendor: string;
+            /** Product */
+            product: string;
+            /**
+             * Version
+             * @default
+             */
+            version: string;
+            /**
+             * Platform
+             * @default
+             */
+            platform: string;
+            /**
+             * Exposure
+             * @default unknown
+             * @enum {string}
+             */
+            exposure: "internet-facing" | "dmz" | "internal" | "unknown";
+            /**
+             * Installations
+             * @default 1
+             */
+            installations: number;
+        };
+        /** ListTeamOut */
+        ListTeamOut: {
+            /** Slug */
+            slug: string;
+            /** Name */
+            name: string;
+        };
         /** LocalLoginRequest */
         LocalLoginRequest: {
             /** Username */
@@ -891,6 +1896,109 @@ export interface components {
             password: string;
             /** Totp */
             totp: string;
+        };
+        /** MailChoice */
+        MailChoice: {
+            /** Site */
+            site: string;
+            /** Team */
+            team?: string | null;
+            /** Digest */
+            digest: boolean;
+            /** Alerts */
+            alerts: boolean;
+        };
+        /** MailLanguageChoice */
+        MailLanguageChoice: {
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "en" | "de";
+        };
+        /** MailLogOut */
+        MailLogOut: {
+            /** Id */
+            id: number;
+            /** Team */
+            team: string | null;
+            /** Kind */
+            kind: string;
+            /** Period From */
+            period_from: string | null;
+            /**
+             * Period To
+             * Format: date-time
+             */
+            period_to: string;
+            /** Recipients */
+            recipients: string[];
+            /** Refused */
+            refused: string[];
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Status */
+            status: string;
+            /** Error */
+            error: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * MailPreviewOut
+         * @description The digest as it would go out now.
+         */
+        MailPreviewOut: {
+            /** Subject */
+            subject: string;
+            /** Text */
+            text: string;
+            /** News */
+            news: number;
+            /** Period From */
+            period_from: string | null;
+            /**
+             * Period To
+             * Format: date-time
+             */
+            period_to: string;
+        };
+        /**
+         * MailScopeOut
+         * @description A site, or one of its teams, and whether the caller wants its mails.
+         */
+        MailScopeOut: {
+            /** Site */
+            site: string;
+            /** Site Name */
+            site_name: string;
+            /** Team */
+            team: string | null;
+            /** Team Name */
+            team_name: string | null;
+            /** Digest */
+            digest: boolean;
+            /** Alerts */
+            alerts: boolean;
+        };
+        /** MailSettingsOut */
+        MailSettingsOut: {
+            /** Email */
+            email: string | null;
+            /** Relay */
+            relay: boolean;
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "en" | "de";
+            /** Scopes */
+            scopes: components["schemas"]["MailScopeOut"][];
         };
         /** MemberOut */
         MemberOut: {
@@ -920,6 +2028,77 @@ export interface components {
              * @enum {string}
              */
             role: "viewer" | "analyst" | "owner";
+        };
+        /** MetricOut */
+        MetricOut: {
+            /** Provider */
+            provider: string;
+            /** Version */
+            version: string;
+            /** Score */
+            score: number;
+            /** Severity */
+            severity: string | null;
+            /** Vector */
+            vector: string | null;
+        };
+        /**
+         * MsrcOut
+         * @description Microsoft's exploit status of one of its CVEs (the Security Update Guide).
+         */
+        MsrcOut: {
+            /** Exploited */
+            exploited: boolean;
+            /** Publicly Disclosed */
+            publicly_disclosed: boolean;
+            /** Exploitability */
+            exploitability: string;
+            /** Month */
+            month: string;
+        };
+        /** NoiseFilterIn */
+        NoiseFilterIn: {
+            /** Kinds */
+            kinds: components["schemas"]["NoiseKind"][];
+        };
+        /** NoiseFilterOut */
+        NoiseFilterOut: {
+            /** Kinds */
+            kinds: components["schemas"]["NoiseKindOut"][];
+        };
+        /**
+         * NoiseKind
+         * @description A kind of software by Rapid7's type, and family where that narrows the type (empty: any); software
+         *     Rapid7 gives no type by its family alone.
+         */
+        NoiseKind: {
+            /**
+             * Type
+             * @default
+             */
+            type: string;
+            /**
+             * Family
+             * @default
+             */
+            family: string;
+        };
+        /** NoiseKindOut */
+        NoiseKindOut: {
+            /** Type */
+            type: string;
+            /** Family */
+            family: string;
+            /** Entries */
+            entries: number;
+            /** With Findings */
+            with_findings: number;
+            /** Findings */
+            findings: number;
+            /** In Filter */
+            in_filter: boolean;
+            /** Filtered */
+            filtered: boolean;
         };
         /** OverlapOut */
         OverlapOut: {
@@ -980,6 +2159,229 @@ export interface components {
             /** Site */
             site?: string | null;
         };
+        /**
+         * ProductOut
+         * @description A product the vulnerability data names, for the product picker.
+         */
+        ProductOut: {
+            /** Vendor */
+            vendor: string;
+            /** Product */
+            product: string;
+            /** Shown Vendor */
+            shown_vendor: string;
+            /** Shown Product */
+            shown_product: string;
+            /** Keys */
+            keys: string[];
+            /** Cves */
+            cves: number;
+        };
+        /**
+         * RadarEntryOut
+         * @description A software entry with news: its findings, the most urgent first. The binary packages of one Ubuntu
+         *     source package are one entry, with one finding per vulnerability (its most urgent).
+         */
+        RadarEntryOut: {
+            software: components["schemas"]["FindingSoftwareOut"];
+            /** Source */
+            source?: string | null;
+            /**
+             * Packages
+             * @default 1
+             */
+            packages: number;
+            /**
+             * Priority
+             * @enum {string}
+             */
+            priority: "P1" | "P2" | "P3" | "P4";
+            /** P1 */
+            p1: number;
+            /** P2 */
+            p2: number;
+            /** P3 */
+            p3: number;
+            /** P4 */
+            p4: number;
+            /** Update To */
+            update_to: string | null;
+            /** Advisories */
+            advisories: string[];
+            /** No Fix */
+            no_fix: boolean;
+            /** Findings */
+            findings: components["schemas"]["RadarFindingOut"][];
+            /** More */
+            more: number;
+        };
+        /**
+         * RadarFindingOut
+         * @description A finding with news in the radar's window: what changed, and when.
+         */
+        RadarFindingOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Vuln Id */
+            vuln_id: string;
+            /** Title */
+            title: string;
+            /**
+             * Priority
+             * @enum {string}
+             */
+            priority: "P1" | "P2" | "P3" | "P4";
+            /** Priority Reason */
+            priority_reason: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "new" | "reopened" | "raised" | "review" | "fix" | "detected";
+            /** Previous */
+            previous: ("P1" | "P2" | "P3" | "P4") | null;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Kev */
+            kev: boolean;
+            /** Exploit */
+            exploit: boolean;
+            /** Exposed */
+            exposed: boolean;
+            /** No Fix */
+            no_fix: boolean;
+            /**
+             * Rapid7
+             * @enum {string}
+             */
+            rapid7: "detected" | "check" | "no_check" | "unknown";
+        };
+        /**
+         * RadarOut
+         * @description The news of a window: findings new, back again, raised, or open again; by software entry.
+         */
+        RadarOut: {
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
+            /**
+             * Until
+             * Format: date-time
+             */
+            until: string;
+            /** P1 */
+            p1: number;
+            /** P2 */
+            p2: number;
+            /** P3 */
+            p3: number;
+            /** P4 */
+            p4: number;
+            /** Kev */
+            kev: number;
+            /** Exploit */
+            exploit: number;
+            /** No Check */
+            no_check: number;
+            /** Fix */
+            fix: number;
+            /** Detected */
+            detected: number;
+            /** No Fix */
+            no_fix: number;
+            /** Exposed */
+            exposed: number;
+            /** Rapid7 Loaded */
+            rapid7_loaded: boolean;
+            /** Resolved */
+            resolved: number;
+            /** Entries */
+            entries: components["schemas"]["RadarEntryOut"][];
+            /** More */
+            more: number;
+            /** Teams */
+            teams: components["schemas"]["RadarTeamOut"][];
+        };
+        /**
+         * RadarTeamOut
+         * @description A team's share of the news: findings of the software it owns (one of several teams' counts for each).
+         */
+        RadarTeamOut: {
+            /** Slug */
+            slug: string | null;
+            /** Name */
+            name: string;
+            /** P1 */
+            p1: number;
+            /** P2 */
+            p2: number;
+            /** P3 */
+            p3: number;
+            /** P4 */
+            p4: number;
+        };
+        /**
+         * Rapid7CheckOut
+         * @description An InsightVM vulnerability definition that names the CVE: what its checks detect.
+         */
+        Rapid7CheckOut: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Severity */
+            severity: string;
+            /** Added */
+            added: string | null;
+            /** Categories */
+            categories: string[];
+        };
+        /**
+         * Rapid7ContentOut
+         * @description What Rapid7 knows of the vulnerability: InsightVM's checks, public exploits, Rapid7's posts
+         *     (global data, the same for every site).
+         */
+        Rapid7ContentOut: {
+            /** Check Added */
+            check_added: string | null;
+            /** Checks Total */
+            checks_total: number;
+            /** Checks */
+            checks: components["schemas"]["Rapid7CheckOut"][];
+            /** Exploits */
+            exploits: components["schemas"]["ExploitOut"][];
+            /** Posts */
+            posts: components["schemas"]["Rapid7PostOut"][];
+            /** Loaded */
+            loaded: boolean;
+        };
+        /**
+         * Rapid7CoverageOut
+         * @description What Rapid7 knows of the finding's vulnerability (docs/PLAN.md, section 5).
+         */
+        Rapid7CoverageOut: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "detected" | "check" | "no_check" | "unknown";
+            /** Check Added */
+            check_added: string | null;
+            /** Machines */
+            machines: number | null;
+            /** First Found */
+            first_found: string | null;
+            /** Exploits */
+            exploits: string[];
+        };
         /** Rapid7GroupOut */
         Rapid7GroupOut: {
             /** Name */
@@ -992,6 +2394,23 @@ export interface components {
             exposure: ("internet-facing" | "dmz" | "internal") | null;
             /** Sites */
             sites: string[];
+        };
+        /**
+         * Rapid7PostOut
+         * @description A post of Rapid7's blog on the vulnerability: an Emergent Threat Response, or Rapid7's own disclosure.
+         */
+        Rapid7PostOut: {
+            /** Title */
+            title: string;
+            /** Link */
+            link: string;
+            /** Published */
+            published: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "etr" | "disclosure";
         };
         /** Rapid7RunOut */
         Rapid7RunOut: {
@@ -1028,6 +2447,81 @@ export interface components {
             machines: number;
             /** Machines With Software */
             machines_with_software: number;
+        };
+        /** ReferenceOut */
+        ReferenceOut: {
+            /** Url */
+            url: string;
+            /** Name */
+            name?: string | null;
+            /** Tags */
+            tags?: string[];
+        };
+        /**
+         * RuleCreate
+         * @description A decision about a software name: it is these products, or it is to be ignored.
+         *
+         *     A rule for a name the site already has a rule for replaces it.
+         */
+        RuleCreate: {
+            /** Vendor */
+            vendor: string;
+            /** Product */
+            product: string;
+            /**
+             * Any Version
+             * @default false
+             */
+            any_version: boolean;
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "map" | "ignore";
+            /** Keys */
+            keys?: string[];
+            /**
+             * Shown Vendor
+             * @default
+             */
+            shown_vendor: string;
+            /**
+             * Shown Product
+             * @default
+             */
+            shown_product: string;
+        };
+        /** RuleOut */
+        RuleOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Vendor */
+            vendor: string;
+            /** Product */
+            product: string;
+            /** Any Version */
+            any_version: boolean;
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "map" | "ignore";
+            /** Keys */
+            keys: string[];
+            /** Shown Vendor */
+            shown_vendor: string;
+            /** Shown Product */
+            shown_product: string;
+            /** Created By */
+            created_by: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /** RunRequested */
         RunRequested: {
@@ -1112,6 +2606,82 @@ export interface components {
              */
             description: string;
         };
+        /**
+         * SiteFindingOut
+         * @description A finding of one of the caller's sites (the "does it affect us?" answer).
+         */
+        SiteFindingOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Vuln Id */
+            vuln_id: string;
+            /** Title */
+            title: string | null;
+            /** Cvss Score */
+            cvss_score: number | null;
+            /** Cvss Severity */
+            cvss_severity: string | null;
+            /** Epss */
+            epss: number | null;
+            /** Kev */
+            kev: boolean;
+            /**
+             * Priority
+             * @enum {string}
+             */
+            priority: "P1" | "P2" | "P3" | "P4";
+            /** Priority Reason */
+            priority_reason: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "affected" | "unknown";
+            /**
+             * Confidence
+             * @enum {string}
+             */
+            confidence: "confirmed" | "probable" | "possible";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "acknowledged" | "in_progress" | "mitigated" | "not_affected" | "risk_accepted" | "resolved";
+            /** Status Reason */
+            status_reason: string | null;
+            /** Triaged By */
+            triaged_by: string | null;
+            /** Triaged At */
+            triaged_at: string | null;
+            /** Review By */
+            review_by: string | null;
+            /** Is Baseline */
+            is_baseline: boolean;
+            /**
+             * First Seen
+             * Format: date-time
+             */
+            first_seen: string;
+            /** Resolved At */
+            resolved_at: string | null;
+            /** Fixed */
+            fixed: string | null;
+            /** Source */
+            source: string | null;
+            /** Note */
+            note: string | null;
+            /** Confirmed By */
+            confirmed_by: "rapid7" | null;
+            rapid7: components["schemas"]["Rapid7CoverageOut"];
+            software: components["schemas"]["FindingSoftwareOut"];
+            /** Site Slug */
+            site_slug: string;
+            /** Site Name */
+            site_name: string;
+        };
         /** SiteOut */
         SiteOut: {
             /**
@@ -1132,6 +2702,13 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Mailboxes */
+            mailboxes: string[];
+            /**
+             * Mail Language
+             * @enum {string}
+             */
+            mail_language: "en" | "de";
             /** Role */
             role: ("viewer" | "analyst" | "owner") | null;
             /** Teams */
@@ -1164,6 +2741,124 @@ export interface components {
             description?: string | null;
             /** Archived */
             archived?: boolean | null;
+            /** Mailboxes */
+            mailboxes?: string[] | null;
+            /** Mail Language */
+            mail_language?: ("en" | "de") | null;
+        };
+        /** SoftwareAddIn */
+        SoftwareAddIn: {
+            /** Entries */
+            entries: components["schemas"]["AddedSoftwareIn"][];
+            /** Teams */
+            teams?: string[];
+        };
+        /** SoftwareAddOut */
+        SoftwareAddOut: {
+            /** Added */
+            added: number;
+            /** Existing */
+            existing: number;
+        };
+        /** SoftwareChangeIn */
+        SoftwareChangeIn: {
+            /** Vendor */
+            vendor: string;
+            /** Product */
+            product: string;
+            /**
+             * Version
+             * @default
+             */
+            version: string;
+            /**
+             * Platform
+             * @default
+             */
+            platform: string;
+            /**
+             * Exposure
+             * @default unknown
+             * @enum {string}
+             */
+            exposure: "internet-facing" | "dmz" | "internal" | "unknown";
+            /**
+             * Installations
+             * @default 1
+             */
+            installations: number;
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+            /** Review By */
+            review_by?: string | null;
+            /** Teams */
+            teams?: string[];
+        };
+        /**
+         * SoftwareGroupOut
+         * @description A software entry with its findings: what updating it would resolve.
+         */
+        SoftwareGroupOut: {
+            software: components["schemas"]["FindingSoftwareOut"];
+            /** Findings */
+            findings: number;
+            /** P1 */
+            p1: number;
+            /** P2 */
+            p2: number;
+            /** P3 */
+            p3: number;
+            /** P4 */
+            p4: number;
+            /** Kev */
+            kev: number;
+            /**
+             * Priority
+             * @enum {string}
+             */
+            priority: "P1" | "P2" | "P3" | "P4";
+            /** Update To */
+            update_to: string | null;
+            /** Without Fix */
+            without_fix: number;
+        };
+        /** SoftwareGroupPage */
+        SoftwareGroupPage: {
+            /** Total */
+            total: number;
+            /** Items */
+            items: components["schemas"]["SoftwareGroupOut"][];
+        };
+        /**
+         * SoftwareListIn
+         * @description A list of software from a file (the browser reads it); it replaces the list of that name.
+         */
+        SoftwareListIn: {
+            /** Name */
+            name: string;
+            /** Team */
+            team?: string | null;
+            /** Rows */
+            rows: components["schemas"]["ListRowIn"][];
+        };
+        /** SoftwareListOut */
+        SoftwareListOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            team: components["schemas"]["ListTeamOut"] | null;
+            /** Entries */
+            entries: number;
+            last_import: components["schemas"]["ImportOut"] | null;
+            /** May Change */
+            may_change: boolean;
         };
         /** SoftwareOut */
         SoftwareOut: {
@@ -1213,6 +2908,25 @@ export interface components {
             missing_runs: number;
             /** Teams */
             teams: components["schemas"]["SoftwareTeamOut"][];
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "rapid7" | "file" | "manual";
+            /** Source */
+            source: string;
+            /** Notes */
+            notes: string | null;
+            /** Review By */
+            review_by: string | null;
+            /** Changed By */
+            changed_by: string | null;
+            /** Changed At */
+            changed_at: string | null;
+            /** May Change */
+            may_change: boolean;
+            /** Filtered */
+            filtered: boolean;
         };
         /** SoftwarePage */
         SoftwarePage: {
@@ -1250,6 +2964,8 @@ export interface components {
             name: string;
             /** Title */
             title: string;
+            /** Notice */
+            notice: string;
             /**
              * Status
              * @enum {string}
@@ -1273,6 +2989,19 @@ export interface components {
             last_error: string | null;
             /** Anomaly */
             anomaly: boolean;
+            /** Running Since */
+            running_since: string | null;
+            /** Waiting Until */
+            waiting_until?: string | null;
+        };
+        /** SsvcOut */
+        SsvcOut: {
+            /** Exploitation */
+            exploitation: string | null;
+            /** Automatable */
+            automatable: string | null;
+            /** Technical Impact */
+            technical_impact: string | null;
         };
         /** TeamCreate */
         TeamCreate: {
@@ -1339,6 +3068,13 @@ export interface components {
             role: ("viewer" | "analyst") | null;
             /** Rapid7 Groups */
             rapid7_groups: string[];
+            /** Mailboxes */
+            mailboxes: string[];
+            /**
+             * Mail Language
+             * @enum {string}
+             */
+            mail_language: "en" | "de";
         };
         /**
          * TeamRoleOut
@@ -1361,6 +3097,65 @@ export interface components {
             name?: string | null;
             /** Description */
             description?: string | null;
+            /** Mailboxes */
+            mailboxes?: string[] | null;
+            /** Mail Language */
+            mail_language?: ("en" | "de") | null;
+        };
+        /**
+         * TriageIn
+         * @description A status for findings: those named, or all open ones of a software entry (``triage.py``).
+         */
+        TriageIn: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "acknowledged" | "in_progress" | "mitigated" | "not_affected" | "risk_accepted";
+            /** Reason */
+            reason?: string | null;
+            /** Review By */
+            review_by?: string | null;
+            /** Finding Ids */
+            finding_ids?: string[];
+            /** Software Id */
+            software_id?: string | null;
+        };
+        /** TriageOut */
+        TriageOut: {
+            /** Changed */
+            changed: number;
+            /** Unchanged */
+            unchanged: number;
+            /** Refused */
+            refused: number;
+        };
+        /**
+         * UnmappedOut
+         * @description A software name of the site that names no known product.
+         */
+        UnmappedOut: {
+            /** Vendor */
+            vendor: string;
+            /** Product */
+            product: string;
+            /** Shown Vendor */
+            shown_vendor: string;
+            /** Shown Product */
+            shown_product: string;
+            /** Entries */
+            entries: number;
+            /** Installations */
+            installations: number;
+            /** Can Decide */
+            can_decide: boolean;
+        };
+        /** UnmappedPage */
+        UnmappedPage: {
+            /** Items */
+            items: components["schemas"]["UnmappedOut"][];
+            /** Total */
+            total: number;
         };
         /** UserAdminOut */
         UserAdminOut: {
@@ -1456,6 +3251,64 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /**
+         * VersionInterval
+         * @description Versions with one status: ``exact``, or between the bounds (a missing bound is open).
+         */
+        VersionInterval: {
+            /** Status */
+            status: string;
+            /** Scheme */
+            scheme: string;
+            /** Exact */
+            exact?: string | null;
+            /** Introduced */
+            introduced?: string | null;
+            /** Introduced After */
+            introduced_after?: string | null;
+            /** Fixed */
+            fixed?: string | null;
+            /** Last Affected */
+            last_affected?: string | null;
+        };
+        /** VulnerabilityOut */
+        VulnerabilityOut: {
+            /** Id */
+            id: string;
+            /** State */
+            state: string;
+            /** Assigner */
+            assigner: string | null;
+            /** Title */
+            title: string | null;
+            /** Description */
+            description: string;
+            /** Published At */
+            published_at: string | null;
+            /** Updated At */
+            updated_at: string | null;
+            /** Cwes */
+            cwes: string[];
+            /** References */
+            references: components["schemas"]["ReferenceOut"][];
+            cvss: components["schemas"]["CvssOut"] | null;
+            /** Attack Vector */
+            attack_vector: string | null;
+            ssvc: components["schemas"]["SsvcOut"] | null;
+            /** Nvd Status */
+            nvd_status: string | null;
+            /** Metrics */
+            metrics: components["schemas"]["MetricOut"][];
+            /** Affected */
+            affected: components["schemas"]["AffectedOut"][];
+            /** Affected Total */
+            affected_total: number;
+            kev: components["schemas"]["KevOut"] | null;
+            euvd: components["schemas"]["EuvdOut"] | null;
+            msrc: components["schemas"]["MsrcOut"] | null;
+            epss: components["schemas"]["EpssOut"] | null;
+            rapid7: components["schemas"]["Rapid7ContentOut"];
         };
     };
     responses: never;
@@ -1839,6 +3692,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SiteOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_site_api_sites__slug__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -2389,6 +4271,7 @@ export interface operations {
                 team?: string | null;
                 unassigned?: boolean;
                 os?: boolean | null;
+                origin?: ("rapid7" | "file" | "manual") | null;
                 limit?: number;
                 offset?: number;
             };
@@ -2420,6 +4303,41 @@ export interface operations {
             };
         };
     };
+    add_software_api_sites__slug__software_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SoftwareAddIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SoftwareAddOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     software_summary_api_sites__slug__software_summary_get: {
         parameters: {
             query?: never;
@@ -2438,6 +4356,881 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SoftwareSummaryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_noise_api_sites__slug__noise_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoiseFilterOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_noise_api_sites__slug__noise_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoiseFilterIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoiseFilterOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_software_api_sites__slug__software__software_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                software_id: string;
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SoftwareChangeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_software_api_sites__slug__software__software_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                software_id: string;
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    software_lists_api_sites__slug__lists_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SoftwareListOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_list_api_sites__slug__lists_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SoftwareListIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SoftwareListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_list_api_sites__slug__lists__list_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                list_id: string;
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_findings_api_sites__slug__findings_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                status?: "open" | "settled" | "resolved" | "all" | "new" | "acknowledged" | "in_progress" | "mitigated" | "not_affected" | "risk_accepted";
+                priority?: ("P1" | "P2" | "P3" | "P4") | null;
+                confidence?: ("confirmed" | "probable" | "possible") | null;
+                kev?: boolean | null;
+                team?: string | null;
+                platform?: string | null;
+                exposure?: ("internet-facing" | "dmz" | "internal" | "unknown") | null;
+                rapid7?: ("detected" | "check" | "no_check" | "unknown") | null;
+                software?: string | null;
+                source?: string | null;
+                fix?: ("available" | "none") | null;
+                news_since?: string | null;
+                q?: string | null;
+            };
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindingPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    findings_by_software_api_sites__slug__findings_by_software_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                status?: "open" | "settled" | "resolved" | "all" | "new" | "acknowledged" | "in_progress" | "mitigated" | "not_affected" | "risk_accepted";
+                priority?: ("P1" | "P2" | "P3" | "P4") | null;
+                confidence?: ("confirmed" | "probable" | "possible") | null;
+                kev?: boolean | null;
+                team?: string | null;
+                platform?: string | null;
+                exposure?: ("internet-facing" | "dmz" | "internal" | "unknown") | null;
+                rapid7?: ("detected" | "check" | "no_check" | "unknown") | null;
+                software?: string | null;
+                source?: string | null;
+                fix?: ("available" | "none") | null;
+                news_since?: string | null;
+                q?: string | null;
+            };
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SoftwareGroupPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    findings_summary_api_sites__slug__findings_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindingSummaryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_findings_api_sites__slug__findings_export_csv_get: {
+        parameters: {
+            query?: {
+                status?: "open" | "settled" | "resolved" | "all" | "new" | "acknowledged" | "in_progress" | "mitigated" | "not_affected" | "risk_accepted";
+                priority?: ("P1" | "P2" | "P3" | "P4") | null;
+                confidence?: ("confirmed" | "probable" | "possible") | null;
+                kev?: boolean | null;
+                team?: string | null;
+                platform?: string | null;
+                exposure?: ("internet-facing" | "dmz" | "internal" | "unknown") | null;
+                rapid7?: ("detected" | "check" | "no_check" | "unknown") | null;
+                software?: string | null;
+                source?: string | null;
+                fix?: ("available" | "none") | null;
+                news_since?: string | null;
+                q?: string | null;
+            };
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The findings as CSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    radar_api_sites__slug__radar_get: {
+        parameters: {
+            query?: {
+                hours?: number;
+                team?: string | null;
+            };
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RadarOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_finding_api_sites__slug__findings__finding_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                finding_id: string;
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindingDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    triage_findings_api_sites__slug__findings_triage_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TriageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    vulnerability_findings_api_vulnerabilities__vuln_id__findings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vuln_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteFindingOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_unmapped_api_sites__slug__identity_unmapped_get: {
+        parameters: {
+            query?: {
+                q?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnmappedPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_gaps_api_sites__slug__identity_gaps_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GapOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_rules_api_sites__slug__identity_rules_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_rule_api_sites__slug__identity_rules_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_rule_api_sites__slug__identity_rules__rule_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: string;
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_products_api_identity_products_get: {
+        parameters: {
+            query: {
+                q: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    my_mail_api_me_mail_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailSettingsOut"];
+                };
+            };
+        };
+    };
+    choose_mail_api_me_mail_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    choose_mail_language_api_me_mail_language_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailLanguageChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_digest_api_sites__slug__mail_preview_get: {
+        parameters: {
+            query?: {
+                team?: string | null;
+                language?: ("en" | "de") | null;
+            };
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailPreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mail_log_api_sites__slug__mail_log_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailLogOut"][];
                 };
             };
             /** @description Validation Error */
@@ -2767,6 +5560,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_vulnerability_api_vulnerabilities__vuln_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vuln_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VulnerabilityOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_advisory_api_advisories__advisory_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                advisory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdvisoryOut"];
                 };
             };
             /** @description Validation Error */

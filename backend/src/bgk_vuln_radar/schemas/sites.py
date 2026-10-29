@@ -6,7 +6,15 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from bgk_vuln_radar.schemas.common import Description, Name, RequestModel, ResponseModel, Slug
+from bgk_vuln_radar.schemas.common import (
+    Description,
+    Mailboxes,
+    MailLanguage,
+    Name,
+    RequestModel,
+    ResponseModel,
+    Slug,
+)
 from bgk_vuln_radar.schemas.teams import TeamRoleOut
 
 Role = Literal["viewer", "analyst", "owner"]
@@ -22,6 +30,8 @@ class SiteUpdate(RequestModel):
     name: Name | None = None
     description: Description | None = None
     archived: bool | None = None
+    mailboxes: Mailboxes | None = None
+    mail_language: MailLanguage | None = None
 
 
 class SiteOut(ResponseModel):
@@ -31,6 +41,10 @@ class SiteOut(ResponseModel):
     description: str
     archived: bool
     created_at: datetime
+    #: Shared mailboxes for the digest and the P1 mails of the whole site.
+    mailboxes: list[str]
+    #: The language of the mails to the shared mailboxes.
+    mail_language: MailLanguage
     #: The caller's role in the whole site (``owner`` for admins); ``None`` if they are here through
     #: teams only.
     role: Role | None

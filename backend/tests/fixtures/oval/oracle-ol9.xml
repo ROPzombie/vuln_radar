@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<oval_definitions xmlns="http://oval.mitre.org/XMLSchema/oval-definitions-5" xmlns:oval="http://oval.mitre.org/XMLSchema/oval-common-5" xmlns:red-def="http://oval.mitre.org/XMLSchema/oval-definitions-5#linux">
+<generator>
+<oval:product_name>Oracle Errata OVAL Definitions</oval:product_name>
+<oval:schema_version>5.3</oval:schema_version>
+</generator>
+<definitions>
+<definition id="oval:com.oracle.elsa:def:202412468" version="501" class="patch">
+<metadata>
+<title>
+ELSA-2024-12468: openssh security update (IMPORTANT)
+</title>
+<affected family="unix"><platform>Oracle Linux 9</platform></affected>
+<reference source="elsa" ref_id="ELSA-2024-12468" ref_url="https://linux.oracle.com/errata/ELSA-2024-12468.html"/>
+<reference source="CVE" ref_id="CVE-2024-6387" ref_url="https://linux.oracle.com/cve/CVE-2024-6387.html"/>
+<description>Resolves CVE-2024-6387</description>
+<advisory>
+<severity>IMPORTANT</severity>
+<rights>Copyright 2024 Oracle, Inc.</rights>
+<issued date="2024-07-01"/>
+<cve href="https://linux.oracle.com/cve/CVE-2024-6387.html" public="20240701">CVE-2024-6387</cve>
+</advisory>
+</metadata>
+<criteria operator="AND">
+<criterion test_ref="oval:com.oracle.elsa:tst:202412468001" comment="Oracle Linux 9 is installed"/>
+<criteria operator="OR">
+<criteria operator="AND">
+<criterion test_ref="oval:com.oracle.elsa:tst:202412468002" comment="Oracle Linux arch is x86_64"/>
+<criteria operator="OR">
+<criteria operator="AND">
+<criterion test_ref="oval:com.oracle.elsa:tst:202412468003" comment="openssh is earlier than 0:8.7p1-38.0.2.el9"/>
+<criterion test_ref="oval:com.oracle.elsa:tst:202412468004" comment="openssh is signed with the Oracle Linux 9 key"/>
+</criteria>
+<criteria operator="AND">
+<criterion test_ref="oval:com.oracle.elsa:tst:202412468005" comment="openssh-clients is earlier than 0:8.7p1-38.0.2.el9"/>
+</criteria>
+</criteria>
+</criteria>
+<criteria operator="AND">
+<criterion test_ref="oval:com.oracle.elsa:tst:202412468006" comment="Oracle Linux arch is aarch64"/>
+<criterion test_ref="oval:com.oracle.elsa:tst:202412468003" comment="openssh is earlier than 0:8.7p1-38.0.2.el9"/>
+</criteria>
+</criteria>
+</criteria>
+</definition>
+<definition id="oval:com.oracle.elsa:def:2026500399" version="501" class="patch">
+<metadata>
+<title>ELSA-2026-500399: Unbreakable Enterprise kernel security update (IMPORTANT)</title>
+<affected family="unix"><platform>Oracle Linux 9</platform><platform>Oracle Linux 10</platform></affected>
+<reference source="elsa" ref_id="ELSA-2026-500399" ref_url="https://linux.oracle.com/errata/ELSA-2026-500399.html"/>
+<reference source="CVE" ref_id="CVE-2026-1001" ref_url="https://linux.oracle.com/cve/CVE-2026-1001.html"/>
+<reference source="CVE" ref_id="CVE-2026-1002" ref_url="https://linux.oracle.com/cve/CVE-2026-1002.html"/>
+<advisory><severity>IMPORTANT</severity><issued date="2026-10-20"/></advisory>
+</metadata>
+<criteria operator="OR">
+<criteria operator="AND">
+<criterion test_ref="oval:com.oracle.elsa:tst:2026500399001" comment="kernel-uek is earlier than 0:6.12.0-207.111.5.4.el9uek"/>
+<criterion test_ref="oval:com.oracle.elsa:tst:2026500399002" comment="kernel-uek is earlier than 0:6.12.0-207.111.5.4.el10uek"/>
+<criterion test_ref="oval:com.oracle.elsa:tst:2026500399003" comment="kernel-uek is earlier than 0:5.15.0-325.221.6.4.el9uek"/>
+<criterion test_ref="oval:com.oracle.elsa:tst:2026500399004" comment="cri-o is earlier than 0:1.26.4-1.el9"/>
+<criterion test_ref="oval:com.oracle.elsa:tst:2026500399005" comment="odd is earlier than 0:1.0-1.el9"/>
+</criteria>
+</criteria>
+</definition>
+<definition id="oval:com.oracle.elsa:def:20269001" version="501" class="patch">
+<metadata>
+<title>ELSA-2026-9001: openssh security update (MODERATE)</title>
+<reference source="elsa" ref_id="ELSA-2026-9001" ref_url="https://linux.oracle.com/errata/ELSA-2026-9001.html"/>
+<reference source="CVE" ref_id="CVE-2024-6387" ref_url="https://linux.oracle.com/cve/CVE-2024-6387.html"/>
+<advisory><severity>MODERATE</severity><issued date="2026-06-01"/></advisory>
+</metadata>
+<criteria operator="AND">
+<criterion test_ref="oval:com.oracle.elsa:tst:20269001001" comment="openssh is earlier than 0:8.7p1-46.0.1.el9_8"/>
+</criteria>
+</definition>
+<definition id="oval:com.oracle.elsa:def:20248001" version="501" class="patch">
+<metadata>
+<title>ELSA-2024-8001: bash security update (MODERATE)</title>
+<reference source="elsa" ref_id="ELSA-2024-8001" ref_url="https://linux.oracle.com/errata/ELSA-2024-8001.html"/>
+<reference source="CVE" ref_id="CVE-2024-8001" ref_url="https://linux.oracle.com/cve/CVE-2024-8001.html"/>
+<advisory><severity>MODERATE</severity><issued date="2024-09-01"/></advisory>
+</metadata>
+<criteria operator="AND">
+<criterion test_ref="oval:com.oracle.elsa:tst:20248001001" comment="bash is earlier than 0:4.4.20-5.el8"/>
+</criteria>
+</definition>
+<definition id="oval:com.oracle.elsa:def:20249002" version="501" class="patch">
+<metadata>
+<title>ELBA-2024-9002: tzdata bug fix update</title>
+<reference source="elsa" ref_id="ELBA-2024-9002" ref_url="https://linux.oracle.com/errata/ELBA-2024-9002.html"/>
+<advisory><severity>N/A</severity><issued date="2024-09-02"/></advisory>
+</metadata>
+<criteria operator="AND">
+<criterion test_ref="oval:com.oracle.elsa:tst:20249002001" comment="tzdata is earlier than 0:2024b-1.el9"/>
+</criteria>
+</definition>
+</definitions>
+<tests>
+<red-def:rpminfo_test id="oval:com.oracle.elsa:tst:202412468001" version="501" check="at least one" comment="Oracle Linux 9 is installed">
+<red-def:object object_ref="oval:com.oracle.elsa:obj:1"/>
+<red-def:state state_ref="oval:com.oracle.elsa:ste:1"/>
+</red-def:rpminfo_test>
+<red-def:rpminfo_test id="oval:com.oracle.elsa:tst:202412468002" version="501" check="at least one" comment="Oracle Linux arch is x86_64">
+<red-def:object object_ref="oval:com.oracle.elsa:obj:1"/>
+<red-def:state state_ref="oval:com.oracle.elsa:ste:2"/>
+</red-def:rpminfo_test>
+<red-def:rpminfo_test id="oval:com.oracle.elsa:tst:202412468003" version="501" check="at least one" comment="openssh is earlier than 0:8.7p1-38.0.2.el9">
+<red-def:object object_ref="oval:com.oracle.elsa:obj:2"/>
+<red-def:state state_ref="oval:com.oracle.elsa:ste:3"/>
+</red-def:rpminfo_test>
+<red-def:rpminfo_test id="oval:com.oracle.elsa:tst:202412468004" version="501" check="at least one" comment="openssh is signed with the Oracle Linux 9 key">
+<red-def:object object_ref="oval:com.oracle.elsa:obj:2"/>
+<red-def:state state_ref="oval:com.oracle.elsa:ste:4"/>
+</red-def:rpminfo_test>
+<red-def:rpminfo_test id="oval:com.oracle.elsa:tst:202412468005" version="501" check="at least one" comment="openssh-clients is earlier than 0:8.7p1-38.0.2.el9">
+<red-def:object object_ref="oval:com.oracle.elsa:obj:3"/>
+<red-def:state state_ref="oval:com.oracle.elsa:ste:3"/>
+</red-def:rpminfo_test>
+<red-def:rpminfo_test id="oval:com.oracle.elsa:tst:202412468006" version="501" check="at least one" comment="Oracle Linux arch is aarch64">
+<red-def:object object_ref="oval:com.oracle.elsa:obj:1"/>
+<red-def:state state_ref="oval:com.oracle.elsa:ste:5"/>
+</red-def:rpminfo_test>
+<red-def:rpminfo_test id="oval:com.oracle.elsa:tst:2026500399001" version="501" check="at least one" comment="kernel-uek is earlier than 0:6.12.0-207.111.5.4.el9uek">
+<red-def:object object_ref="oval:com.oracle.elsa:obj:4"/>
+<red-def:state state_ref="oval:com.oracle.elsa:ste:6"/>
+</red-def:rpminfo_test>
+<red-def:rpminfo_test id="oval:com.oracle.elsa:tst:2026500399002" version="501" check="at least one" comment="kernel-uek is earlier than 0:6.12.0-207.111.5.4.el10uek">
+<red-def:object object_ref="oval:com.oracle.elsa:obj:4"/>
+<red-def:state state_ref="oval:com.oracle.elsa:ste:7"/>
+</red-def:rpminfo_test>
+<red-def:rpminfo_test id="oval:com.oracle.elsa:tst:2026500399003" version="501" check="at least one" comment="kernel-uek is earlier than 0:5.15.0-325.221.6.4.el9uek">
+<red-def:object object_ref="oval:com.oracle.elsa:obj:4"/>
+<red-def:state state_ref="oval:com.oracle.elsa:ste:8"/>
+</red-def:rpminfo_test>
+<red-def:rpminfo_test id="oval:com.oracle.elsa:tst:2026500399004" version="501" check="at least one" comment="cri-o is earlier than 0:1.26.4-1.el9">
+<red-def:object object_ref="oval:com.oracle.elsa:obj:5"/>
+<red-def:state state_ref="oval:com.oracle.elsa:ste:9"/>
+</red-def:rpminfo_test>
+<red-def:rpminfo_test id="oval:com.oracle.elsa:tst:2026500399005" version="501" check="at least one" comment="odd is earlier than 0:1.0-1.el9">
+<red-def:object object_ref="oval:com.oracle.elsa:obj:6"/>
+<red-def:state state_ref="oval:com.oracle.elsa:ste:10"/>
+</red-def:rpminfo_test>
+<red-def:rpminfo_test id="oval:com.oracle.elsa:tst:20269001001" version="501" check="at least one" comment="openssh is earlier than 0:8.7p1-46.0.1.el9_8">
+<red-def:object object_ref="oval:com.oracle.elsa:obj:2"/>
+<red-def:state state_ref="oval:com.oracle.elsa:ste:13"/>
+</red-def:rpminfo_test>
+<red-def:rpminfo_test id="oval:com.oracle.elsa:tst:20248001001" version="501" check="at least one" comment="bash is earlier than 0:4.4.20-5.el8">
+<red-def:object object_ref="oval:com.oracle.elsa:obj:7"/>
+<red-def:state state_ref="oval:com.oracle.elsa:ste:11"/>
+</red-def:rpminfo_test>
+<red-def:rpminfo_test id="oval:com.oracle.elsa:tst:20249002001" version="501" check="at least one" comment="tzdata is earlier than 0:2024b-1.el9">
+<red-def:object object_ref="oval:com.oracle.elsa:obj:8"/>
+<red-def:state state_ref="oval:com.oracle.elsa:ste:12"/>
+</red-def:rpminfo_test>
+</tests>
+<objects>
+<red-def:rpminfo_object id="oval:com.oracle.elsa:obj:1" version="501"><red-def:name>oraclelinux-release</red-def:name></red-def:rpminfo_object>
+<red-def:rpminfo_object id="oval:com.oracle.elsa:obj:2" version="501"><red-def:name>openssh</red-def:name></red-def:rpminfo_object>
+<red-def:rpminfo_object id="oval:com.oracle.elsa:obj:3" version="501"><red-def:name>openssh-clients</red-def:name></red-def:rpminfo_object>
+<red-def:rpminfo_object id="oval:com.oracle.elsa:obj:4" version="501"><red-def:name>kernel-uek</red-def:name></red-def:rpminfo_object>
+<red-def:rpminfo_object id="oval:com.oracle.elsa:obj:5" version="501"><red-def:name>cri-o</red-def:name></red-def:rpminfo_object>
+<red-def:rpminfo_object id="oval:com.oracle.elsa:obj:6" version="501"><red-def:name>odd</red-def:name></red-def:rpminfo_object>
+<red-def:rpminfo_object id="oval:com.oracle.elsa:obj:7" version="501"><red-def:name>bash</red-def:name></red-def:rpminfo_object>
+<red-def:rpminfo_object id="oval:com.oracle.elsa:obj:8" version="501"><red-def:name>tzdata</red-def:name></red-def:rpminfo_object>
+</objects>
+<states>
+<red-def:rpminfo_state id="oval:com.oracle.elsa:ste:1" version="501"><red-def:version operation="pattern match">^9</red-def:version></red-def:rpminfo_state>
+<red-def:rpminfo_state id="oval:com.oracle.elsa:ste:2" version="501"><red-def:arch operation="pattern match">x86_64</red-def:arch></red-def:rpminfo_state>
+<red-def:rpminfo_state id="oval:com.oracle.elsa:ste:3" version="501"><red-def:evr datatype="evr_string" operation="less than">0:8.7p1-38.0.2.el9</red-def:evr></red-def:rpminfo_state>
+<red-def:rpminfo_state id="oval:com.oracle.elsa:ste:4" version="501"><red-def:signature_keyid operation="equals">bc4d06a08d8b756f</red-def:signature_keyid></red-def:rpminfo_state>
+<red-def:rpminfo_state id="oval:com.oracle.elsa:ste:5" version="501"><red-def:arch operation="pattern match">aarch64</red-def:arch></red-def:rpminfo_state>
+<red-def:rpminfo_state id="oval:com.oracle.elsa:ste:6" version="501"><red-def:version operation="pattern match">6.12.0</red-def:version><red-def:evr datatype="evr_string" operation="less than">0:6.12.0-207.111.5.4.el9uek</red-def:evr></red-def:rpminfo_state>
+<red-def:rpminfo_state id="oval:com.oracle.elsa:ste:7" version="501"><red-def:version operation="pattern match">6.12.0</red-def:version><red-def:evr datatype="evr_string" operation="less than">0:6.12.0-207.111.5.4.el10uek</red-def:evr></red-def:rpminfo_state>
+<red-def:rpminfo_state id="oval:com.oracle.elsa:ste:8" version="501"><red-def:version operation="pattern match">5.15.0</red-def:version><red-def:evr datatype="evr_string" operation="less than">0:5.15.0-325.221.6.4.el9uek</red-def:evr></red-def:rpminfo_state>
+<red-def:rpminfo_state id="oval:com.oracle.elsa:ste:9" version="501"><red-def:version operation="pattern match">^1\.26\.</red-def:version><red-def:evr datatype="evr_string" operation="less than">0:1.26.4-1.el9</red-def:evr></red-def:rpminfo_state>
+<red-def:rpminfo_state id="oval:com.oracle.elsa:ste:10" version="501"><red-def:version operation="pattern match">^(1|2)\..*</red-def:version><red-def:evr datatype="evr_string" operation="less than">0:1.0-1.el9</red-def:evr></red-def:rpminfo_state>
+<red-def:rpminfo_state id="oval:com.oracle.elsa:ste:11" version="501"><red-def:evr datatype="evr_string" operation="less than">0:4.4.20-5.el8</red-def:evr></red-def:rpminfo_state>
+<red-def:rpminfo_state id="oval:com.oracle.elsa:ste:13" version="501"><red-def:evr datatype="evr_string" operation="less than">0:8.7p1-46.0.1.el9_8</red-def:evr></red-def:rpminfo_state>
+<red-def:rpminfo_state id="oval:com.oracle.elsa:ste:12" version="501"><red-def:evr datatype="evr_string" operation="less than">0:2024b-1.el9</red-def:evr></red-def:rpminfo_state>
+</states>
+</oval_definitions>

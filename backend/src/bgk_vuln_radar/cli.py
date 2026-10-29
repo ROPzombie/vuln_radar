@@ -1,8 +1,9 @@
 """Command line: ``bgk-vuln-radar <command>``. See ``bgk-vuln-radar --help``.
 
 The containers run ``api``, ``worker`` and ``migrate``. Administrators use
-``create-admin``, ``reset-sign-in``, ``ingest`` and ``sources`` through
-``docker compose run``.
+``create-admin``, ``reset-sign-in``, ``ingest``, ``normalize``, ``sources``
+and ``mail`` through ``docker compose run`` or ``exec`` (``mail`` in
+worker-egress, which may reach the relay).
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from importlib.resources import files
 from bgk_vuln_radar import __version__
 from bgk_vuln_radar.core.logging import configure_logging
 from bgk_vuln_radar.core.settings import Settings, SettingsError, load_settings
+from bgk_vuln_radar.normalize.runner import NORMALIZERS
 from bgk_vuln_radar.sources.registry import CONNECTORS
 from bgk_vuln_radar.worker.app import EGRESS_QUEUES, INTERNAL_QUEUES
 
@@ -76,10 +78,32 @@ def _cmd_migrate(settings: Settings, args: argparse.Namespace) -> int:
         finally:
             await engine.dispose()
 
-    if asyncio.run(grants()):
+    granted = asyncio.run(grants())
+    if not _report_schema(settings):
+        return 1
+    if granted:
         print(f"schema up to date; privileges granted to {settings.db_app_role}")
     else:
         print(f"schema up to date; role {settings.db_app_role} does not exist, no privileges granted")
+    return 0
+
+
+def _report_schema(settings: Settings) -> bool:
+    """Compare the database with the models; False if a table or column is missing."""
+    from bgk_vuln_radar.core.schema import check
+
+    missing, other = check(settings.sqlalchemy_url)
+    for line in other:
+        print(f"schema differs from the code (reported, not fatal): {line}", file=sys.stderr)
+    for line in missing:
+        print(f"schema lacks what the code needs: {line}", file=sys.stderr)
+    return not missing
+
+
+def _cmd_check_schema(settings: Settings, args: argparse.Namespace) -> int:
+    if not _report_schema(settings):
+        return 1
+    print("schema matches the code")
     return 0
 
 
@@ -152,7 +176,7 @@ def _cmd_reset_sign_in(settings: Settings, args: argparse.Namespace) -> int:
 
 def _cmd_ingest(settings: Settings, args: argparse.Namespace) -> int:
     from bgk_vuln_radar.sources.runner import run_connector
-    from bgk_vuln_radar.worker.app import WorkerResources
+    from bgk_vuln_radar.worker.app import WorkerResources, build_app, defer_normalize
 
     names = list(CONNECTORS) if args.source == "all" else [args.source]
 
@@ -160,20 +184,69 @@ def _cmd_ingest(settings: Settings, args: argparse.Namespace) -> int:
         resources = WorkerResources.create(settings)
         failed = 0
         try:
-            for name in names:
-                try:
-                    summary = await run_connector(
-                        CONNECTORS[name](), resources.sessionmaker, resources.feed_http, settings
-                    )
-                    print(json.dumps(summary.as_dict()))
-                except Exception as exc:
-                    failed += 1
-                    print(json.dumps({"source": name, "status": "failed", "error": repr(exc)}))
+            # Normalisation is queued for the worker without internet access,
+            # as after a scheduled run; it never runs where this command does.
+            async with build_app(settings).open_async() as app:
+                for name in names:
+                    try:
+                        summary = await run_connector(
+                            CONNECTORS[name](), resources.sessionmaker, resources.feed_http, settings
+                        )
+                        if summary.status == "success" and summary.records_changed and name in NORMALIZERS:
+                            await defer_normalize(app, name)
+                        print(json.dumps(summary.as_dict()))
+                    except Exception as exc:
+                        failed += 1
+                        print(json.dumps({"source": name, "status": "failed", "error": repr(exc)}))
         finally:
             await resources.aclose()
         return 1 if failed else 0
 
     return asyncio.run(ingest())
+
+
+def _cmd_normalize(settings: Settings, args: argparse.Namespace) -> int:
+    from bgk_vuln_radar.worker.app import build_app, defer_normalize
+
+    names = list(NORMALIZERS) if args.source == "all" else [args.source]
+
+    async def queue() -> None:
+        # The worker runs it, under the same lock as every normalisation of the feed.
+        async with build_app(settings).open_async() as app:
+            for name in names:
+                queued = await defer_normalize(app, name, everything=True)
+                print(json.dumps({"source": name, "queued": queued}))
+
+    asyncio.run(queue())
+    print("Follow it with: docker compose logs -f worker | grep normalize.finished", file=sys.stderr)
+    return 0
+
+
+def _cmd_match(settings: Settings, args: argparse.Namespace) -> int:
+    from sqlalchemy import select
+
+    from bgk_vuln_radar.core.db import create_engine, create_sessionmaker
+    from bgk_vuln_radar.models import Site
+    from bgk_vuln_radar.worker.app import build_app, defer_match
+
+    async def queue() -> int:
+        site_id = None
+        if args.site != "all":
+            engine = create_engine(settings)
+            async with create_sessionmaker(engine)() as db:
+                site_id = await db.scalar(select(Site.id).where(Site.slug == args.site))
+            await engine.dispose()
+            if site_id is None:
+                print(f"no site {args.site!r}", file=sys.stderr)
+                return 1
+        async with build_app(settings).open_async() as app:
+            queued = await defer_match(app, site_id)
+        print(json.dumps({"site": args.site, "queued": queued}))
+        return 0
+
+    result = asyncio.run(queue())
+    print("Follow it with: docker compose logs -f worker | grep match.finished", file=sys.stderr)
+    return result
 
 
 def _cmd_sources(settings: Settings, args: argparse.Namespace) -> int:
@@ -211,6 +284,68 @@ def _schema_settings() -> Settings:
         )
 
 
+def _cmd_teams(settings: Settings, args: argparse.Namespace) -> int:
+    from bgk_vuln_radar.core.db import create_engine, create_sessionmaker
+    from bgk_vuln_radar.models.base import utcnow
+    from bgk_vuln_radar.notify.teams import send_test
+    from bgk_vuln_radar.sources.http import create_feed_http_client
+
+    async def run() -> int:
+        engine = create_engine(settings)
+        sessionmaker = create_sessionmaker(engine)
+        http = create_feed_http_client(settings.http_user_agent)
+        try:
+            status, error = await send_test(sessionmaker, settings, http, utcnow())
+            print(f"{status}: {error}" if error else status)
+            return 0 if status == "sent" else 1
+        finally:
+            await http.aclose()
+            await engine.dispose()
+
+    del args
+    return asyncio.run(run())
+
+
+def _cmd_mail(settings: Settings, args: argparse.Namespace) -> int:
+    from sqlalchemy import select
+
+    from bgk_vuln_radar.core.db import create_engine, create_sessionmaker
+    from bgk_vuln_radar.models import Site, Team
+    from bgk_vuln_radar.models.base import utcnow
+    from bgk_vuln_radar.notify.recipients import Scope
+    from bgk_vuln_radar.notify.send import digest_preview, send_test
+
+    async def run() -> int:
+        engine = create_engine(settings)
+        sessionmaker = create_sessionmaker(engine)
+        try:
+            if args.mail_command == "test":
+                status, error = await send_test(sessionmaker, settings, args.to, utcnow())
+                print(f"{status}: {error}" if error else status)
+                return 0 if status == "sent" else 1
+            async with sessionmaker() as db:
+                site = await db.scalar(select(Site).where(Site.slug == args.site))
+                if site is None:
+                    print(f"no site {args.site!r}", file=sys.stderr)
+                    return 1
+                team = None
+                if args.team:
+                    team = await db.scalar(select(Team).where(Team.site_id == site.id, Team.slug == args.team))
+                    if team is None:
+                        print(f"no team {args.team!r} in {args.site}", file=sys.stderr)
+                        return 1
+                scope = Scope(site.id, site.slug, site.name, team.id if team else None, team.name if team else None)
+                report, rendered = await digest_preview(db, scope, settings, utcnow(), args.language)
+            print(f"Subject: {rendered.subject}\n\n{rendered.text}")
+            if not report.news:
+                print("(nothing new: the digest would not go out)", file=sys.stderr)
+            return 0
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(run())
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="bgk-vuln-radar", description="SBOM-driven 24h vulnerability radar")
     parser.add_argument("--version", action="version", version=__version__)
@@ -227,6 +362,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     worker.add_argument("--concurrency", type=int, default=2)
     sub.add_parser("migrate", help="apply database migrations, then grant the app role its privileges")
+    sub.add_parser("check-schema", help="compare the database's tables and columns with the code's")
     admin = sub.add_parser("create-admin", help="create a local admin account; prints its setup link")
     admin.add_argument("--username", required=True)
     admin.add_argument("--display-name", default="")
@@ -235,7 +371,24 @@ def main(argv: list[str] | None = None) -> int:
     reset.add_argument("--username", required=True)
     ingest = sub.add_parser("ingest", help="run feed connectors once, now")
     ingest.add_argument("source", choices=[*CONNECTORS, "all"])
+    normalize = sub.add_parser(
+        "normalize", help="queue the normalisation of all stored records of a feed (after an improvement) on the worker"
+    )
+    normalize.add_argument("source", choices=[*NORMALIZERS, "all"])
+    match = sub.add_parser("match", help="queue the matching of a site's software (or of all sites) on the worker")
+    match.add_argument("site", help="the site's slug, or all")
     sub.add_parser("sources", help="show the health of every feed")
+    mail = sub.add_parser("mail", help="test the SMTP relay, or show a digest as it would go out now")
+    mail_sub = mail.add_subparsers(dest="mail_command", required=True)
+    test = mail_sub.add_parser("test", help="send a test mail through the relay (run it in worker-egress)")
+    test.add_argument("to", help="the address to send it to")
+    digest = mail_sub.add_parser("digest", help="print the digest of a site or team as it would go out now")
+    digest.add_argument("site", help="the site's slug")
+    digest.add_argument("--team", default=None, help="a team's slug: its digest instead of the whole site's")
+    digest.add_argument("--language", choices=["en", "de"], default="en", help="English or German")
+    teams = sub.add_parser("teams", help="test the Teams webhook")
+    teams_sub = teams.add_subparsers(dest="teams_command", required=True)
+    teams_sub.add_parser("test", help="post a test card to the Teams channel (run it in worker-egress)")
     sub.add_parser("openapi", help="print the OpenAPI schema (for the frontend's typed client)")
 
     args = parser.parse_args(argv)
@@ -255,10 +408,15 @@ def main(argv: list[str] | None = None) -> int:
         "api": _cmd_api,
         "worker": _cmd_worker,
         "migrate": _cmd_migrate,
+        "check-schema": _cmd_check_schema,
         "create-admin": _cmd_create_admin,
         "reset-sign-in": _cmd_reset_sign_in,
         "ingest": _cmd_ingest,
+        "normalize": _cmd_normalize,
+        "match": _cmd_match,
         "sources": _cmd_sources,
+        "mail": _cmd_mail,
+        "teams": _cmd_teams,
     }
     return commands[args.command](settings, args)
 

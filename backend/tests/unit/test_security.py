@@ -100,3 +100,14 @@ def test_secret_box_round_trip_and_separation() -> None:
         SecretBox("j" * 40, "totp").decrypt(token)  # other app secret
     with pytest.raises(InvalidToken):
         box.decrypt(token[:-4] + "AAAA")  # tampered
+
+
+def test_httpx_does_not_log_request_urls() -> None:
+    """The Teams webhook's URL carries its signature: httpx's per-request INFO line would leak it (2026-10-29)."""
+    import logging
+
+    from bgk_vuln_radar.core.logging import configure_logging
+
+    configure_logging("INFO", json=False)
+    assert not logging.getLogger("httpx").isEnabledFor(logging.INFO)
+    assert logging.getLogger("httpx").isEnabledFor(logging.WARNING)

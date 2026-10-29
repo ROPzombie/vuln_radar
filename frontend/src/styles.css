@@ -77,3 +77,19 @@
   width: 100%;
   max-width: 460px;
 }
+
+/* Table rows that open a detail view. */
+.clickable-row {
+  cursor: pointer;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+/* The radar's tiles: as many per row as fit (responsive Mantine props need inline <style>, which the CSP blocks). */
+.radar-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+}

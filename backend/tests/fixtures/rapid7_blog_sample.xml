@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:dc="http://purl.org/dc/elements/1.1/"
+   xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:atom="http://www.w3.org/2005/Atom"
+   version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+  <channel>
+    <title><![CDATA[ Rapid7 Cybersecurity Blog ]]></title>
+    <description><![CDATA[Rapid7 transforms data into insight, empowering security professionals to progress and protect their organizations.]]></description>
+    <link>https://www.rapid7.com/blog/</link>
+    <image>
+      <url>https://blog.rapid7.com/favicon.png</url>
+      <title>Rapid7 Cybersecurity Blog</title>
+      <link>https://www.rapid7.com/blog/</link>
+    </image>
+    <lastBuildDate>Mon, 26 Oct 2026 18:17:54 GMT</lastBuildDate>
+    <atom:link href="https://www.rapid7.com/rss.xml" rel="self" type="application/rss+xml" />
+    <ttl>60</ttl>
+    <item>
+      <title><![CDATA[CVE-2026-102764: Critical BeyondTrust Remote Support Authentication Bypass Exploited in the Wild]]></title>
+      <description><![CDATA[<p>Shortened for the test. A control character XML forbids. Mentions: CVE-2026-102764, CVE-2026-1731.</p>]]></description>
+      <link>https://www.rapid7.com/blog/post/etr-cve-2026-102764-critical-beyondtrust-remote-support-authentication-bypass-exploited-in-the-wild</link>
+      <guid isPermaLink="false">blte84c02672c59d878</guid>
+      <category><![CDATA[Rapid7 Intelligence]]></category>
+      <category><![CDATA[Emergent Threat Response]]></category>
+      <category><![CDATA[Emerging Threats]]></category><dc:creator><![CDATA[Rapid7]]></dc:creator>
+      <pubDate>Mon, 19 Oct 2026 14:34:04 GMT</pubDate><media:content url="https://images.contentstack.io/v3/assets/blte4f029e766e6b253/blt65a432ba319f4043/6846abddaf18306debe6cf4d/ETR.webp" medium="image" />
+    </item>
+    <item>
+      <title><![CDATA[Unauthenticated SQL Injection In Channel Software WebAlliance eCommerce]]></title>
+      <description><![CDATA[<p>Shortened for the test. Mentions: CVE-2026-108065.</p>]]></description>
+      <link>https://www.rapid7.com/blog/post/ve-unauthenticated-sql-injection-in-channel-software-weballiance-ecommerce</link>
+      <guid isPermaLink="false">bltfa0cb97154252fc4</guid>
+      <category><![CDATA[Rapid7 Disclosure]]></category>
+      <category><![CDATA[Vulnerability Disclosure]]></category>
+      <category><![CDATA[Vector Command]]></category><dc:creator><![CDATA[Marcus Chang]]></dc:creator>
+      <pubDate>Wed, 14 Oct 2026 12:47:05 GMT</pubDate><media:content url="https://images.contentstack.io/v3/assets/blte4f029e766e6b253/bltcbf09ec3af35e28e/6a15c63f08221ed5144dbf77/webinar-rapid7-logo.jpg" medium="image" />
+    </item>
+    <item>
+      <title><![CDATA[Metasploit Wrap Up: Langflow, MongoDB, and More]]></title>
+      <description><![CDATA[<p>Shortened for the test. Mentions: CVE-2024-9264, CVE-2026-0768, CVE-2026-0769, CVE-2026-10134, CVE-2026-27960, CVE-2026-39980, CVE-2026-53959, CVE-2026-7873, CVE-2026-93674, CVE-2026-93680.</p>]]></description>
+      <link>https://www.rapid7.com/blog/post/pt-metasploit-wrap-up-langflow-mongodb-and-more</link>
+      <guid isPermaLink="false">blte10a3a25da91c515</guid>
+      <category><![CDATA[Metasploit]]></category>
+      <category><![CDATA[Metasploit Weekly Wrapup]]></category><dc:creator><![CDATA[Alan David Foster]]></dc:creator>
+      <pubDate>Fri, 23 Oct 2026 15:38:56 GMT</pubDate><media:content url="https://images.contentstack.io/v3/assets/blte4f029e766e6b253/blt0d50271a40a5f14f/6849ab419621d9f3824d5017/metasploit-sky.png" medium="image" />
+    </item>
+    <item>
+      <title><![CDATA[Your Next Insider Threat Won’t be Human: Securing AI Agents From the Outside in]]></title>
+      <description><![CDATA[<p>Shortened for the test. Mentions: .</p>]]></description>
+      <link>https://www.rapid7.com/blog/post/ai-inhuman-insider-threats-securing-agents</link>
+      <guid isPermaLink="false">blt3563f25740d57fe0</guid>
+      <category><![CDATA[Emerging Threats]]></category><dc:creator><![CDATA[Shriram Munde]]></dc:creator>
+      <pubDate>Mon, 19 Oct 2026 16:34:43 GMT</pubDate><media:content url="https://images.contentstack.io/v3/assets/blte4f029e766e6b253/blt0b0762ca94c50b0b/6846a711eac0e395093e52e3/AI.jpg" medium="image" />
+    </item>
+  </channel>
+</rss>

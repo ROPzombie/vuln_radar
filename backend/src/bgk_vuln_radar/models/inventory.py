@@ -8,7 +8,7 @@ machines carry which software, aggregates per site and drops the machines:
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Identity, Index, String, Text, UniqueConstraint
@@ -21,6 +21,7 @@ from bgk_vuln_radar.models.base import Base, new_id, utcnow
 EXPOSURES = ("internet-facing", "dmz", "internal")
 #: A software entry's exposure: that of its most exposed machine, or unknown.
 SOFTWARE_EXPOSURES = (*EXPOSURES, "unknown")
+#: ``file``: a list imported from a file (e.g. "OT appliances"); ``manual``: the software added by hand.
 SOURCE_KINDS = ("rapid7", "file", "manual")
 RAPID7_RUN_STATUSES = ("running", "done", "failed")
 #: ``held``: the selection suddenly matched no or far fewer machines; the stack was kept.
@@ -103,6 +104,8 @@ class InventorySource(Base):
     kind: Mapped[str] = mapped_column(String(10))
     name: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    #: The team that owns a list's software (none: no team, the site's owners see it as unassigned).
+    team_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("team.id", ondelete="SET NULL"))
 
 
 class InventoryImport(Base):
@@ -132,6 +135,8 @@ class InventoryImport(Base):
     #: Machines per asset group (``groups``) and per team id (``teams``) within the site.
     coverage: Mapped[dict[str, Any]] = mapped_column(default=dict)
     message: Mapped[str | None] = mapped_column(Text)
+    #: Who imported a list (none for Rapid7's imports).
+    imported_by: Mapped[str | None] = mapped_column(String(200))
 
 
 class Software(Base):
@@ -172,6 +177,15 @@ class Software(Base):
     last_seen: Mapped[datetime] = mapped_column(default=utcnow)
     #: Imports in a row that did not see the entry; it is removed at three.
     missing_runs: Mapped[int] = mapped_column(default=0)
+    #: Of software added by hand: a note, and the day to confirm that it is still in use.
+    notes: Mapped[str | None] = mapped_column(Text)
+    review_by: Mapped[date | None]
+    #: Who added or last changed it by hand or with a list, and when: the matching after that lists its new
+    #: findings without news (whoever added it knows it is there). Of Rapid7's entries: when the import moved
+    #: it to another exposure after admins chose the asset groups' exposures anew, or the site's owners
+    #: switched its kind in the noise filter.
+    changed_by: Mapped[str | None] = mapped_column(String(200))
+    changed_at: Mapped[datetime | None]
 
 
 class SoftwareTeam(Base):

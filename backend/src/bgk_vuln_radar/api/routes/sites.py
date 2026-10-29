@@ -1,7 +1,8 @@
 """Sites and their members.
 
 Members see their own sites, and so do members of a site's teams; admins
-create sites and see and manage all of them (see :func:`site_access`).
+create sites, see and manage all of them (see :func:`site_access`), and delete
+them.
 """
 
 from __future__ import annotations
@@ -10,14 +11,14 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bgk_vuln_radar.api.deps import AdminAuth, Auth, DbSession, SiteAccess, audit_context, site_access
 from bgk_vuln_radar.api.routes.teams import teams_by_site
 from bgk_vuln_radar.auth.roles import effective_roles, higher_role
 from bgk_vuln_radar.core import audit
-from bgk_vuln_radar.models import AppUser, Site, SiteMember, Team, TeamMember
+from bgk_vuln_radar.models import AppUser, Finding, Site, SiteMember, Software, Team, TeamMember
 from bgk_vuln_radar.schemas.sites import MemberOut, MemberUpdate, PersonOut, SiteCreate, SiteOut, SiteUpdate
 from bgk_vuln_radar.schemas.teams import TeamRoleOut
 
@@ -42,6 +43,8 @@ def _out(site: Site, role: str | None, teams: list[TeamRoleOut]) -> SiteOut:
             "description": site.description,
             "archived": site.archived,
             "created_at": site.created_at,
+            "mailboxes": site.mailboxes,
+            "mail_language": site.mail_language,
             "role": role,
             "teams": teams,
         }
@@ -109,6 +112,31 @@ async def update_site(body: SiteUpdate, request: Request, access: Owner, db: DbS
     )
     await db.commit()
     return await _access_out(db, access)
+
+
+@router.delete("/{slug}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_site(request: Request, access: Owner, db: DbSession) -> Response:
+    """Delete a site and everything of it: teams, members, software, findings, Rapid7 asset groups and
+    detections. The audit log keeps its entries. Admins only."""
+    if not access.auth.user.is_admin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "only admins delete sites")
+    site = access.site
+    software = await db.scalar(select(func.count()).where(Software.site_id == site.id))
+    findings = await db.scalar(select(func.count()).where(Finding.site_id == site.id))
+    audit.record(
+        db,
+        "site.delete",
+        actor=access.auth.user,
+        context=audit_context(request),
+        target_type="site",
+        target_id=site.id,
+        site_id=site.id,
+        details={"slug": site.slug, "name": site.name, "software": software, "findings": findings},
+    )
+    # The database deletes what belongs to the site (ON DELETE CASCADE).
+    await db.execute(delete(Site).where(Site.id == site.id))
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 async def _member(db: DbSession, site_id: uuid.UUID, user: AppUser) -> MemberOut | None:

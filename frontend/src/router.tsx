@@ -13,7 +13,6 @@ import type { JSX } from "react";
 import { sessionQuery } from "./api/session";
 import { AppLayout } from "./components/AppLayout";
 import { NotFound } from "./components/NotFound";
-import { PlaceholderPage } from "./components/PlaceholderPage";
 import { LoginPage } from "./pages/LoginPage";
 import { RadarPage } from "./pages/RadarPage";
 import { SetupPage } from "./pages/SetupPage";
@@ -26,6 +25,9 @@ const SitesPage = lazyRouteComponent(() => import("./pages/SitesPage"), "SitesPa
 const UsersPage = lazyRouteComponent(() => import("./pages/admin/UsersPage"), "UsersPage");
 const AuditPage = lazyRouteComponent(() => import("./pages/admin/AuditPage"), "AuditPage");
 const Rapid7Page = lazyRouteComponent(() => import("./pages/admin/Rapid7Page"), "Rapid7Page");
+const LookupPage = lazyRouteComponent(() => import("./pages/LookupPage"), "LookupPage");
+const FindingsPage = lazyRouteComponent(() => import("./pages/FindingsPage"), "FindingsPage");
+const MappingPage = lazyRouteComponent(() => import("./pages/MappingPage"), "MappingPage");
 
 interface RouterContext {
   queryClient: QueryClient;
@@ -95,33 +97,28 @@ const routeTree = rootRoute.addChildren([
     createRoute({
       getParentRoute: () => appRoute,
       path: "/findings",
-      component: () => (
-        <PlaceholderPage
-          title="Findings"
-          text="All matches of your software against known vulnerabilities, with filters and triage (new, acknowledged, in progress, mitigated, not affected, risk accepted)."
-        />
-      ),
+      // A mail's or the radar's link: the page reads the raw query string itself.
+      validateSearch: (
+        search: Record<string, unknown>,
+      ): { site?: string; finding?: string; software?: string; source?: string; since?: string } => ({
+        site: typeof search.site === "string" ? search.site : undefined,
+        finding: typeof search.finding === "string" ? search.finding : undefined,
+        software: typeof search.software === "string" ? search.software : undefined,
+        source: typeof search.source === "string" ? search.source : undefined,
+        since: typeof search.since === "string" ? search.since : undefined,
+      }),
+      component: FindingsPage,
     }),
     createRoute({ getParentRoute: () => appRoute, path: "/software", component: SoftwarePage }),
-    createRoute({
-      getParentRoute: () => appRoute,
-      path: "/mapping",
-      component: () => (
-        <PlaceholderPage
-          title="Mapping review"
-          text="Inventory entries the radar could not identify for sure, with suggested products to confirm or correct."
-        />
-      ),
-    }),
+    createRoute({ getParentRoute: () => appRoute, path: "/mapping", component: MappingPage }),
     createRoute({
       getParentRoute: () => appRoute,
       path: "/lookup",
-      component: () => (
-        <PlaceholderPage
-          title="Lookup"
-          text="Look up any CVE, EUVD, GHSA or WID-SEC ID and see whether it affects your software."
-        />
-      ),
+      // The page reads the raw query string itself (see LoginWithSearch).
+      validateSearch: (search: Record<string, unknown>): { id?: string } => ({
+        id: typeof search.id === "string" ? search.id : undefined,
+      }),
+      component: LookupPage,
     }),
     createRoute({ getParentRoute: () => appRoute, path: "/sources", component: SourcesPage }),
     createRoute({ getParentRoute: () => appRoute, path: "/sites", component: SitesPage }),

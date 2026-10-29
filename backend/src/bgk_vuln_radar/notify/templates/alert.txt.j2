@@ -1,0 +1,17 @@
+{#- A P1 mail as text. The wording is in words.<language>.j2; the values are those of
+    digest.txt.j2, the findings all P1. -#}
+{% import "words." ~ language ~ ".j2" as w %}
+{{ w.alert_heading(scope.title) }}
+{{ w.alert_lead }}
+{% for section in sections %}
+
+{{ section.priority }} {{ w.priorities[section.priority] }}
+{% for entry in section.entries %}
+{% include "software.txt.j2" %}
+{% endfor %}
+{% if section.more %}
+{{ w.more_software(section.more) }}: {{ overview }}
+{% endif %}
+{% endfor %}
+
+{{ w.why(scope.title) }}

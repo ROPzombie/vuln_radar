@@ -21,7 +21,7 @@ export function SourcesPage(): JSX.Element {
     mutationFn: async (name: string) =>
       unwrap(await api.POST("/api/sources/{name}/run", { params: { path: { name } } })),
     onSuccess: (result, name) => {
-      setMessage(result.queued ? `A run of ${name} was queued.` : `A run of ${name} is already waiting in the queue.`);
+      setMessage(result.queued ? `A run of ${name} was queued.` : `A run of ${name} is already queued.`);
       void queryClient.invalidateQueries({ queryKey: sourcesQueryOptions.queryKey });
     },
   });
@@ -30,10 +30,6 @@ export function SourcesPage(): JSX.Element {
     <Stack gap="lg">
       <Stack gap={4}>
         <Title order={2}>Sources</Title>
-        <Text c="dimmed">
-          Vulnerability feeds and how they are doing. A feed is <i>stale</i> after twice its interval without a
-          successful run, and <i>failing</i> after three failed runs in a row.
-        </Text>
       </Stack>
       {message && (
         <Alert
@@ -74,6 +70,7 @@ export function SourcesPage(): JSX.Element {
                     <Text fw={600} size="sm">
                       {source.title}
                     </Text>
+                    {source.notice && <Text size="xs">{source.notice}</Text>}
                     <Text size="xs" c="dimmed">
                       {source.name}
                     </Text>
@@ -86,6 +83,18 @@ export function SourcesPage(): JSX.Element {
                   <Table.Td>
                     <Group gap={4}>
                       <SourceStatusBadge status={source.status} />
+                      {source.running_since && (
+                        <Badge color="blue" variant="light">
+                          running since {formatDateTime(source.running_since)}
+                        </Badge>
+                      )}
+                      {source.waiting_until && !source.running_since && (
+                        <Tooltip label="A failed run is tried again then. Run now starts it at once.">
+                          <Badge color="gray" variant="light">
+                            retry at {formatDateTime(source.waiting_until)}
+                          </Badge>
+                        </Tooltip>
+                      )}
                       {source.anomaly && (
                         <Tooltip label="Far fewer records than usual: the feed may be truncated or changed.">
                           <Badge color="orange" variant="light">

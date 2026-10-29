@@ -37,7 +37,7 @@ ARG APP_GID=10010
 RUN groupadd --system --gid "${APP_GID}" radar \
  && useradd --system --uid "${APP_UID}" --gid radar --home-dir /nonexistent --no-create-home \
         --shell /usr/sbin/nologin radar \
- && install -d -o "${APP_UID}" -g "${APP_GID}" -m 0700 /var/lib/radar/rapid7 \
+ && install -d -o "${APP_UID}" -g "${APP_GID}" -m 0700 /var/lib/radar/rapid7 /var/lib/radar/feeds \
  && find / -xdev -type f -perm /6000 -exec chmod a-s {} +
 COPY --from=build /opt/venv /opt/venv
 ENV PATH=/opt/venv/bin:$PATH \

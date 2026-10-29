@@ -1,13 +1,15 @@
-# Development tasks. `make check` runs what CI runs (except the scans).
+# Development tasks. `make check` runs what CI runs (except the scans); `make audit`
+# looks the locked dependencies up in the advisory databases (needs the internet).
 # The db tests need TEST_DATABASE_URL, e.g. from `make dev-db`.
 
 UV ?= uv
 PNPM ?= pnpm
 
-.PHONY: help check backend-check frontend-check fmt openapi dev-db dev-db-stop api ui
+.PHONY: help check backend-check frontend-check audit fmt openapi dev-db dev-db-stop api ui
 
 help:
 	@echo "make check          lint, types and tests for backend and UI"
+	@echo "make audit          known vulnerabilities in the locked dependencies (run before a release)"
 	@echo "make fmt            format the backend"
 	@echo "make openapi        regenerate backend/openapi.json and the UI's API types"
 	@echo "make dev-db         start a local PostgreSQL 18 (scripts/dev-db.sh)"
@@ -27,6 +29,16 @@ frontend-check:
 	cd frontend && $(PNPM) run lint
 	cd frontend && $(PNPM) run test
 	cd frontend && $(PNPM) run build
+
+# What the images ship fails the build; the development tooling (tests, build) is reported only.
+# pyR7ivm is the in-house wheel under backend/vendor: no advisory database knows it.
+audit:
+	cd backend && $(UV) export --frozen --no-dev --no-hashes --no-emit-project | grep -v pyr7ivm > /tmp/radar-audit-prod.txt \
+		&& $(UV) tool run pip-audit -r /tmp/radar-audit-prod.txt --no-deps --progress-spinner off
+	cd backend && $(UV) export --frozen --all-extras --no-hashes --no-emit-project | grep -v pyr7ivm > /tmp/radar-audit-dev.txt \
+		&& ($(UV) tool run pip-audit -r /tmp/radar-audit-dev.txt --no-deps --progress-spinner off || echo "(development tooling only)")
+	cd frontend && $(PNPM) audit --prod --audit-level moderate
+	-cd frontend && $(PNPM) audit --audit-level moderate
 
 fmt:
 	cd backend && $(UV) run ruff format src tests && $(UV) run ruff check --fix src tests

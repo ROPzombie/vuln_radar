@@ -16,7 +16,8 @@
 #   3. builds the new images while the old version keeps running
 #   4. moves the installation aside (<target>-old-<time>, its compose file renamed to
 #      docker-compose.yml.disabled) and the release in its place
-#   5. starts it (the migrations run first) and refreshes installed systemd units
+#   5. starts it (the migrations run first), checks that no container keeps
+#      failing, and refreshes installed systemd units
 # The database lives in a Docker volume and is not touched by the move. If the
 # script stops before step 4, it removes the configuration it copied into the
 # release, and it can simply run again.
@@ -42,14 +43,14 @@ target="$(cd "$target" && pwd)"
 for path in .env secrets certs docker-compose.yml; do
     [ -e "$target/$path" ] || die "$target/$path is missing: is $target an installation?"
 done
-for path in .env secrets certs backup.env; do
+for path in .env secrets certs backup.env mail-templates; do
     [ ! -e "$release/$path" ] || die "$release/$path exists; unpack the release archive into a new, empty directory"
 done
 [ -r "$target/secrets/db_owner_password" ] || die "cannot read $target/secrets: run it as root (sudo)"
 docker compose version >/dev/null || die "docker compose is not available"
 
 # Secret files the new compose file declares; only these may be created empty.
-OPTIONAL_SECRETS=" oidc_client_secret rapid7_api_key "
+OPTIONAL_SECRETS=" oidc_client_secret rapid7_api_key github_token nvd_api_key smtp_ca smtp_password "
 needed="$(sed -n 's|^ *file: \./secrets/\([A-Za-z0-9_]*\) *$|\1|p' "$release/docker-compose.yml")"
 for name in $needed; do
     if [ ! -e "$target/secrets/$name" ] && [[ "$OPTIONAL_SECRETS" != *" $name "* ]]; then
@@ -72,7 +73,10 @@ mkdir -p "$saved"
 [ -s "$saved/radar.dump" ] || die "the database backup is empty; nothing was changed"
 config=(.env secrets certs)
 [ -f "$target/backup.env" ] && config+=(backup.env)
-tar -C "$target" -czpf "$saved/config.tgz" "${config[@]}"
+# Mail templates changed on this host (DEPLOYMENT.md, step 16).
+[ -d "$target/mail-templates" ] && config+=(mail-templates)
+tar -C "$target" -czpf "$saved/config.tgz" "${config[@]}" ||
+    die "the backup of the configuration failed (output above); nothing was changed"
 ls -l "$saved"
 
 step "2/5 Configuration"
@@ -90,7 +94,12 @@ done
 for name in $needed; do
     if [ ! -e "$release/secrets/$name" ]; then
         install -m 400 /dev/null "$release/secrets/$name"
-        chown 10010:10010 "$release/secrets/$name" 2>/dev/null || echo "warning: could not chown secrets/$name to 10010" >&2
+        if ! chown 10010:10010 "$release/secrets/$name" 2>/dev/null; then
+            # The application (UID 10010) must be able to read it; empty, it reveals
+            # nothing, and secrets/ itself stays closed (0700).
+            chmod 444 "$release/secrets/$name"
+            echo "warning: could not chown secrets/$name to 10010; made the empty file readable instead" >&2
+        fi
         echo "created an empty secrets/$name (new in this version)"
     fi
 done
@@ -120,13 +129,26 @@ echo "old installation: $old (docker-compose.yml renamed to docker-compose.yml.d
 
 step "5/5 Start"
 cd "$target"
-if ! docker compose up -d --wait; then
+failed() {
     docker compose ps -a >&2 || true
     echo >&2
-    echo "error: the new version did not start. The old installation is in $old," >&2
+    echo "error: $1. The old installation is in $old," >&2
     echo "the backup in $saved; to go back, follow DEPLOYMENT.md, \"Rollback of an update\"." >&2
     exit 1
-fi
+}
+docker compose up -d --wait || failed "the new version did not start"
+# Containers without a health check (the workers) count as started as soon as
+# they run, even if they fail a second later and restart in a loop. Watch them.
+sleep 20
+broken=""
+for id in $(docker compose ps -a -q); do
+    read -r name state restarts code <<<"$(docker inspect -f '{{.Name}} {{.State.Status}} {{.RestartCount}} {{.State.ExitCode}}' "$id")"
+    case "$name" in
+    */radar-migrate) [ "$state" = exited ] && [ "$code" = 0 ] || broken="$broken ${name#/}" ;;
+    *) [ "$state" = running ] && [ "$restarts" = 0 ] || broken="$broken ${name#/}" ;;
+    esac
+done
+[ -z "$broken" ] || failed "these containers keep failing:$broken (docker compose logs <service>)"
 docker compose ps -a
 docker compose logs migrate 2>/dev/null | tail -n 1 || true
 

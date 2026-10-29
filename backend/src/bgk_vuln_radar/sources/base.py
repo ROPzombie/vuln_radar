@@ -7,11 +7,15 @@ same way for every source.
 
 from __future__ import annotations
 
+import tempfile
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any, ClassVar
+
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from bgk_vuln_radar.core.settings import Settings
 from bgk_vuln_radar.sources.http import FeedClient
@@ -47,14 +51,23 @@ class FetchContext:
     """What a connector may read and update during one run.
 
     ``etag``, ``last_modified`` and ``cursor`` start with the values the last
-    successful run left behind. Changes are saved only if this run succeeds.
+    successful run left behind. Changes are saved only if this run succeeds;
+    a long run sets ``progress`` instead, a cursor from which a failed run
+    resumes, saved with the next batch stored (the records yielded before it
+    are stored by then). ``staging_dir`` takes files too large for memory; a
+    connector names its files after itself and deletes them. ``settings``
+    holds the credentials of connectors that use an API client of their own
+    (Rapid7's content) and tells others whether they have a key (NVD).
     """
 
     client: FeedClient
     etag: str | None = None
     last_modified: str | None = None
     cursor: dict[str, Any] = field(default_factory=dict)
+    progress: dict[str, Any] | None = None
     not_modified: bool = False
+    staging_dir: Path = field(default_factory=lambda: Path(tempfile.gettempdir()))
+    settings: Settings | None = None
 
     def mark_not_modified(self) -> None:
         """The source has nothing new since the last run (HTTP 304 or equivalent)."""
@@ -73,8 +86,14 @@ class Connector(ABC):
     interval: ClassVar[timedelta]
     #: Hosts this connector may contact, redirects included. HTTPS only.
     allowed_hosts: ClassVar[frozenset[str]]
-    #: A run that takes longer is presumed dead and the source is freed.
-    max_runtime: ClassVar[timedelta] = timedelta(hours=1)
+    #: A run stores a batch at least this often; one that does not is presumed dead
+    #: (its worker was stopped, say), and the source is free for the next run.
+    lease: ClassVar[timedelta] = timedelta(minutes=15)
+    #: Every run delivers about as many records as the last (a full snapshot), so
+    #: far fewer than usual hint at a damaged feed (``sources/health.py``).
+    steady_volume: ClassVar[bool] = True
+    #: What the feed's terms ask applications that use it to show; the Sources page shows it.
+    notice: ClassVar[str] = ""
 
     @classmethod
     def auth_headers(cls, settings: Settings) -> dict[str, dict[str, str]]:
@@ -84,6 +103,13 @@ class Connector(ABC):
         """
         del settings
         return {}
+
+    async def prepare(self, db: AsyncSession) -> None:
+        """Read what this run needs from the database before fetching (by default nothing).
+
+        The distro feeds read here which releases the inventory has.
+        """
+        del db
 
     @abstractmethod
     def fetch(self, ctx: FetchContext) -> AsyncIterator[FeedRecord | RecordProblem]:

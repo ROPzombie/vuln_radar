@@ -67,11 +67,6 @@ export function Rapid7Page(): JSX.Element {
       <Group justify="space-between" align="flex-start">
         <Stack gap={4} maw={760}>
           <Title order={2}>Rapid7 import</Title>
-          <Text c="dimmed">
-            Every day at 05:00 the radar downloads the software of all machines from the Rapid7 Bulk Export, keeps
-            each site&apos;s software (selected by its asset groups under Sites) and forgets the machines: no host
-            name, IP address or machine ID is stored.
-          </Text>
         </Stack>
         <Button leftSection={<IconRefresh size={16} />} loading={sync.isPending} onClick={() => {
             sync.mutate();

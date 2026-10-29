@@ -1,5 +1,5 @@
 import { Alert, Badge, Button, Group, Modal, Stack, Table, Text, Textarea, TextInput, Title } from "@mantine/core";
-import { IconCloudDownload, IconPlus, IconUsers, IconUsersGroup } from "@tabler/icons-react";
+import { IconCloudDownload, IconMail, IconPlus, IconTrash, IconUsers, IconUsersGroup } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type JSX, useState } from "react";
 
@@ -8,12 +8,18 @@ import { nothingFoundText, useCandidates } from "../api/people";
 import { sessionQuery } from "../api/session";
 import { MembersEditor } from "../components/MembersEditor";
 import { QueryState } from "../components/QueryState";
+import { SiteMail } from "./SiteMail";
 import { SiteRapid7 } from "./SiteRapid7";
 import { SiteTeams } from "./SiteTeams";
 
 type Site = Schemas["SiteOut"];
-type View = "members" | "teams" | "rapid7";
-const VIEW_TITLES: Record<View, string> = { members: "Members", teams: "Teams", rapid7: "Rapid7 asset groups" };
+type View = "members" | "teams" | "mail" | "rapid7";
+const VIEW_TITLES: Record<View, string> = {
+  members: "Members",
+  teams: "Teams",
+  mail: "Mail",
+  rapid7: "Rapid7 asset groups",
+};
 type Role = Schemas["MemberUpdate"]["role"];
 const ROLES: Role[] = ["viewer", "analyst", "owner"];
 
@@ -92,6 +98,59 @@ function CreateSite({ onClose }: { onClose: () => void }): JSX.Element {
   );
 }
 
+/** Deleting a site, for admins: the short name must be typed to confirm. */
+function DeleteSite({ site, onClose }: { site: Site; onClose: () => void }): JSX.Element {
+  const queryClient = useQueryClient();
+  const [typed, setTyped] = useState("");
+  const remove = useMutation({
+    mutationFn: async () => {
+      ensureOk(await api.DELETE("/api/sites/{slug}", { params: { path: { slug: site.slug } } }));
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: sitesQuery.queryKey });
+      void queryClient.invalidateQueries({ queryKey: sessionQuery.queryKey });
+      onClose();
+    },
+  });
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        remove.mutate();
+      }}
+    >
+      <Stack gap="sm">
+        <Text size="sm">
+          This deletes {site.name} for good: its software, findings, teams and members, and its Rapid7 asset groups
+          and detections. The audit log keeps its entries.
+        </Text>
+        <TextInput
+          label={`Type the short name ${site.slug} to confirm`}
+          name="confirm_slug"
+          autoComplete="off"
+          value={typed}
+          onChange={(e) => {
+            setTyped(e.currentTarget.value);
+          }}
+        />
+        {remove.error && (
+          <Alert color="red" variant="light">
+            {remove.error.message}
+          </Alert>
+        )}
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" color="red" disabled={typed !== site.slug} loading={remove.isPending}>
+            Delete site
+          </Button>
+        </Group>
+      </Stack>
+    </form>
+  );
+}
+
 function Members({ site, isAdmin }: { site: Site; isAdmin: boolean }): JSX.Element {
   const queryClient = useQueryClient();
   const members = useQuery({
@@ -149,17 +208,13 @@ export function SitesPage(): JSX.Element {
   const sites = useQuery(sitesQuery);
   const [creating, setCreating] = useState(false);
   const [managing, setManaging] = useState<{ site: Site; view: View } | null>(null);
+  const [deleting, setDeleting] = useState<Site | null>(null);
 
   return (
     <Stack gap="lg">
       <Group justify="space-between">
         <Stack gap={4}>
           <Title order={2}>Sites</Title>
-          <Text c="dimmed">
-            Locations or organisational units, such as central hosting or BGA. Each has its own software and
-            findings, visible only to its members and to admins. Members of a site&apos;s teams see their
-            team&apos;s part only.
-          </Text>
         </Stack>
         {isAdmin && (
           <Button
@@ -247,6 +302,16 @@ export function SitesPage(): JSX.Element {
                         >
                           Teams
                         </Button>
+                        <Button
+                          size="xs"
+                          variant="light"
+                          leftSection={<IconMail size={14} />}
+                          onClick={() => {
+                            setManaging({ site, view: "mail" });
+                          }}
+                        >
+                          Mail
+                        </Button>
                         {isAdmin && (
                           <Button
                             size="xs"
@@ -257,6 +322,19 @@ export function SitesPage(): JSX.Element {
                             }}
                           >
                             Rapid7
+                          </Button>
+                        )}
+                        {isAdmin && (
+                          <Button
+                            size="xs"
+                            variant="light"
+                            color="red"
+                            leftSection={<IconTrash size={14} />}
+                            onClick={() => {
+                              setDeleting(site);
+                            }}
+                          >
+                            Delete
                           </Button>
                         )}
                       </Group>
@@ -296,7 +374,24 @@ export function SitesPage(): JSX.Element {
       >
         {managing?.view === "members" && <Members site={managing.site} isAdmin={isAdmin} />}
         {managing?.view === "teams" && <SiteTeams site={managing.site} isAdmin={isAdmin} />}
+        {managing?.view === "mail" && <SiteMail site={managing.site} />}
         {managing?.view === "rapid7" && <SiteRapid7 site={managing.site} />}
+      </Modal>
+      <Modal
+        opened={deleting !== null}
+        onClose={() => {
+          setDeleting(null);
+        }}
+        title={deleting ? `Delete ${deleting.name}` : ""}
+      >
+        {deleting && (
+          <DeleteSite
+            site={deleting}
+            onClose={() => {
+              setDeleting(null);
+            }}
+          />
+        )}
       </Modal>
     </Stack>
   );

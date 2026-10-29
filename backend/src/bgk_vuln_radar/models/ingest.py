@@ -35,6 +35,15 @@ class SourceState(Base):
     last_error: Mapped[str | None] = mapped_column(Text)
     #: Records seen by the last run that downloaded data (not counting "not modified").
     records_last_run: Mapped[int | None]
+    #: The latest successful ingest run whose records are normalised; None: none are
+    #: (after an update that brought the normaliser, all stored records are due).
+    normalized_through: Mapped[int | None] = mapped_column(BigInteger)
+    #: The version of the normaliser that normalised all stored records (``normalize/runner.py``);
+    #: an older one than the code's makes the worker normalise them all again.
+    normalizer_version: Mapped[int] = mapped_column(default=1, server_default="1")
+    #: Odd from the start of a normalisation of all records until it is done (also after one stopped
+    #: short), even after: what one brings is a correction of old data, not news (``matching/engine.py``).
+    generation: Mapped[int] = mapped_column(default=0, server_default="0")
 
 
 class IngestRun(Base):
@@ -53,6 +62,8 @@ class IngestRun(Base):
     records_changed: Mapped[int] = mapped_column(default=0)
     problems: Mapped[int] = mapped_column(default=0)
     message: Mapped[str | None] = mapped_column(Text)
+    #: The queue job that does the run; None for a run started on the command line.
+    job_id: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class IngestError(Base):

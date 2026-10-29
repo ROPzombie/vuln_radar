@@ -1,0 +1,48 @@
+{#- The wording of the English mails: every sentence and name the templates use.
+
+    To change it without a new release, copy this file into the mail-templates folder next to
+    docker-compose.yml and edit the copy (DEPLOYMENT.md, step 16). -#}
+
+{% set radar = "Vulnerability radar" %}
+
+{#- The priorities' names (matching/priority.py). -#}
+{% set priorities = {
+    "P1": "Critical Priority / Immediate Action",
+    "P2": "High Priority",
+    "P3": "Medium Priority",
+    "P4": "Low Priority / Deferred Action",
+} %}
+
+{% set weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] %}
+
+{#- The radar's reasons for a priority are English; nothing to translate here. -#}
+{% set reasons = {} %}
+
+{%- macro change(item) -%}
+{%- if item.kind == "raised" -%}raised from {{ item.previous }}
+{%- elif item.kind == "reopened" -%}back again
+{%- elif item.kind == "review" -%}risk acceptance ran out
+{%- elif item.kind == "fix" -%}fix available
+{%- else -%}new{%- endif -%}
+{%- endmacro %}
+
+{% macro period(since, until) %}News from {{ since }} to {{ until }} (German time).{% endmacro %}
+{% macro counted(n) %}{{ n }} new{% endmacro %}
+{% macro also(others) %}Also new: {{ others }}{% endmacro %}
+{% set in_radar = "in the radar" %}
+{% macro resolved(n) %}Resolved meanwhile: {{ n }}.{% endmacro %}
+{% macro why(title) -%}
+You get this mail because you switched on e-mail for {{ title }} in the radar (account menu → E-mail notifications), or because this address is a shared mailbox of it (Sites → Mail). Either can be switched off there.
+{%- endmacro %}
+
+{#- A software entry: its vulnerabilities, the version that fixes them, those not named. -#}
+{% macro vulnerabilities(n) %}{{ n }} vulnerabilities{% endmacro %}
+{% macro packages(n) %}{{ n }} packages{% endmacro %}
+{% macro update_to(version) %}update to {{ version }}{% endmacro %}
+{% set no_fix = "no fix yet" %}
+{% macro more(n) %}and {{ n }} more{% endmacro %}
+{% macro more_software(n) %}{{ n }} more software {{ "entry" if n == 1 else "entries" }} in the radar{% endmacro %}
+
+{% macro alert_heading(title) %}New P1 in {{ title }}{% endmacro %}
+{% set alert_lead = "Immediate action: the radar found these findings of exploited vulnerabilities. The next digest lists them too." %}
+{% macro alert_many(n) %}{{ n }} findings{% endmacro %}

@@ -1,0 +1,62 @@
+{#- Die Formulierungen der deutschen Mails: jeder Satz und jeder Name, den die Vorlagen verwenden.
+
+    Ohne neue Version ändern: diese Datei in den Ordner mail-templates neben docker-compose.yml
+    kopieren und die Kopie bearbeiten (DEPLOYMENT.md, Schritt 16).
+
+    Begriffe: vulnerability (eine CVE) = Verwundbarkeit; weakness (eine CWE) = Schwachstelle. -#}
+
+{% set radar = "Verwundbarkeitsradar" %}
+
+{#- Die Namen der Prioritäten (matching/priority.py). -#}
+{% set priorities = {
+    "P1": "Kritische Priorität / Sofortige Maßnahme",
+    "P2": "Hohe Priorität",
+    "P3": "Mittlere Priorität",
+    "P4": "Niedrige Priorität / Zurückgestellte Maßnahme",
+} %}
+
+{% set weekdays = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"] %}
+
+{#- Die Begründungen der Prioritäten kommen auf Englisch aus dem Radar; diese Teile werden ersetzt,
+    der Rest bleibt, wie er ist (z. B. "in CISA KEV", "CVSS 9.8"). -#}
+{% set reasons = {
+    "exploited (CISA SSVC)": "ausgenutzt (CISA SSVC)",
+    "exploited (ENISA EUVD)": "ausgenutzt (ENISA EUVD)",
+    "public exploit (": "öffentlicher Exploit (",
+    "Rapid7 emergent threat response": "Rapid7 Emergent Threat Response",
+    "public proof of concept, automatable (CISA SSVC)": "öffentlicher Proof of Concept, automatisierbar (CISA SSVC)",
+    "no CVSS score yet": "noch kein CVSS-Wert",
+    "; only a similar name": "; nur ein ähnlicher Name",
+    "; internet-facing, attackable over the network": "; aus dem Internet erreichbar, über das Netz angreifbar",
+    "; dmz, attackable over the network": "; in der DMZ, über das Netz angreifbar",
+    "%": " %",
+} %}
+
+{%- macro change(item) -%}
+{%- if item.kind == "raised" -%}hochgestuft von {{ item.previous }}
+{%- elif item.kind == "reopened" -%}wieder aufgetreten
+{%- elif item.kind == "review" -%}Risikoakzeptanz abgelaufen
+{%- elif item.kind == "fix" -%}Fix verfügbar
+{%- else -%}neu{%- endif -%}
+{%- endmacro %}
+
+{% macro period(since, until) %}Neuigkeiten von {{ since }} bis {{ until }}.{% endmacro %}
+{% macro counted(n) %}{{ n }} neu{% endmacro %}
+{% macro also(others) %}Außerdem neu: {{ others }}{% endmacro %}
+{% set in_radar = "im Radar" %}
+{% macro resolved(n) %}Inzwischen erledigt: {{ n }}.{% endmacro %}
+{% macro why(title) -%}
+Sie erhalten diese Mail, weil Sie im Radar E-Mails für {{ title }} eingeschaltet haben (Kontomenü → „E-mail notifications“) oder weil diese Adresse ein gemeinsames Postfach dafür ist („Sites → Mail“). Beides lässt sich dort wieder ausschalten.
+{%- endmacro %}
+
+{#- Ein Softwareeintrag: seine Verwundbarkeiten, die Version, die sie behebt, die nicht genannten. -#}
+{% macro vulnerabilities(n) %}{{ n }} Verwundbarkeiten{% endmacro %}
+{% macro packages(n) %}{{ n }} Pakete{% endmacro %}
+{% macro update_to(version) %}Update auf {{ version }}{% endmacro %}
+{% set no_fix = "noch kein Fix" %}
+{% macro more(n) %}und {{ n }} weitere{% endmacro %}
+{% macro more_software(n) %}{{ n }} {{ "weiterer Softwareeintrag" if n == 1 else "weitere Softwareeinträge" }} im Radar{% endmacro %}
+
+{% macro alert_heading(title) %}Neue P1-Befunde in {{ title }}{% endmacro %}
+{% set alert_lead = "Sofortige Maßnahme: Das Radar hat diese Befunde zu ausgenutzten Verwundbarkeiten gefunden. Die nächste Übersicht führt sie ebenfalls auf." %}
+{% macro alert_many(n) %}{{ n }} Befunde{% endmacro %}

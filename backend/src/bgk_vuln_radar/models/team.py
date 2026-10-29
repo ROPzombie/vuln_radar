@@ -11,6 +11,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import CheckConstraint, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from bgk_vuln_radar.models.base import Base, new_id, utcnow
@@ -24,6 +25,7 @@ class Team(Base):
     __table_args__ = (
         UniqueConstraint("site_id", "slug"),
         CheckConstraint("slug ~ '^[a-z0-9][a-z0-9-]{1,39}$'", name="slug"),
+        CheckConstraint("mail_language IN ('en', 'de')", name="mail_language"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_id)
@@ -31,6 +33,10 @@ class Team(Base):
     slug: Mapped[str] = mapped_column(String(40))
     name: Mapped[str] = mapped_column(String(100))
     description: Mapped[str] = mapped_column(Text, default="")
+    #: Shared mailboxes for the digest and the P1 mails, entered by the site's owners; empty: none.
+    mailboxes: Mapped[list[str]] = mapped_column(ARRAY(String(320)), default=list, server_default="{}")
+    #: The language of the mails to the shared mailboxes: ``en`` or ``de``.
+    mail_language: Mapped[str] = mapped_column(String(2), default="en", server_default="en")
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 

@@ -6,12 +6,15 @@ from pathlib import Path
 
 import httpx
 import pytest
-from sqlalchemy import text
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from bgk_vuln_radar.core.settings import Settings
 from bgk_vuln_radar.inventory.rapid7 import run_dir
 from bgk_vuln_radar.inventory.runs import import_files
+from bgk_vuln_radar.matching.engine import FILTERED, match_site
+from bgk_vuln_radar.models import AuditLog, Finding, FindingEvent, Software
+from findings_scenario import two_teams
 from rapid7_export import Scenario, create_scenario, new_run, scenario_machines, write_export
 
 from conftest import login, sign_in_as
@@ -140,3 +143,59 @@ async def test_entries_no_team_owns_are_for_the_whole_site(
     assert (lockapp["type"], lockapp["platform"]) == ("Application Management", "Microsoft Windows 11 Enterprise")
     oses = (await client.get("/api/sites/bga/software", params={"os": True})).json()
     assert {item["platform"] for item in oses["items"]} == {"Microsoft Windows 11 Enterprise", "AlmaLinux 9.7"}
+
+
+async def test_owners_choose_what_the_noise_filter_leaves_out(
+    client: httpx.AsyncClient, sessionmaker: async_sessionmaker[AsyncSession], settings: Settings, imported: Scenario
+) -> None:
+    viewer = await sign_in_as(client, sessionmaker, settings, name="vic", site_roles={"bga": "viewer"})
+    kinds = {(k["type"], k["family"]): k for k in (await client.get("/api/sites/bga/noise")).json()["kinds"]}
+    store = kinds[("Application Management", "Intune Store App")]
+    assert (store["entries"], store["in_filter"], store["filtered"]) == (1, True, True)
+    assert (kinds[("Browser Add-On", "")]["entries"], kinds[("Browser Add-On", "")]["in_filter"]) == (0, True)
+    (lockapp,) = (await client.get("/api/sites/bga/software", params={"q": "LockApp"})).json()["items"]
+    assert lockapp["filtered"]  # still listed, marked
+    refused = await client.put("/api/sites/bga/noise", json={"kinds": []}, headers={"X-CSRF-Token": viewer})
+    assert refused.status_code == 403
+
+    owner = await sign_in_as(client, sessionmaker, settings, name="olga", site_roles={"bga": "owner"})
+    headers = {"X-CSRF-Token": owner}
+    everything = await client.put("/api/sites/bga/noise", json={"kinds": [{"type": "", "family": ""}]}, headers=headers)
+    assert everything.status_code == 422  # it would leave out all software without a type
+    changed = await client.put("/api/sites/bga/noise", json={"kinds": [{"type": "Browser Add-On"}]}, headers=headers)
+    assert changed.status_code == 200, changed.text
+    kinds = {(k["type"], k["family"]): k for k in changed.json()["kinds"]}
+    assert not kinds[("Application Management", "Intune Store App")]["filtered"]
+    async with sessionmaker() as db:
+        lock = await db.scalar(select(Software).where(Software.product == "Microsoft.LockApp"))
+        jobs = (await db.execute(text("SELECT task_name, args FROM procrastinate_jobs"))).all()
+        actions = (await db.scalars(select(AuditLog.action).where(AuditLog.action == "site.noise_filter"))).all()
+    assert lock is not None and lock.changed_at is not None  # back in: the matching brings no news of it
+    assert [tuple(job) for job in jobs] == [("radar.match", {"site": str(imported.bga)})]
+    assert actions == ["site.noise_filter"]
+
+
+async def test_the_noise_filter_leaves_its_kinds_out_of_matching(
+    client: httpx.AsyncClient, sessionmaker: async_sessionmaker[AsyncSession], settings: Settings
+) -> None:
+    found = await two_teams(sessionmaker)  # Widget 1.0 has CVE-2025-1001 and CVE-2025-1002
+    async with sessionmaker() as db:  # as Rapid7 calls a Microsoft Store app
+        kind = {"type": "Application Management", "family": "Intune Store App"}
+        await db.execute(update(Software).where(Software.product == "Widget").values(**kind))
+        await db.commit()
+    await match_site(sessionmaker, found["site"])
+
+    async def widget() -> dict[str, tuple[str, str | None]]:
+        async with sessionmaker() as db:
+            rows = await db.scalars(select(Finding).where(Finding.product == "Widget"))
+            return {f.vuln_id: (f.status, f.status_reason) for f in rows}
+
+    assert await widget() == {cve: ("resolved", FILTERED) for cve in ("CVE-2025-1001", "CVE-2025-1002")}
+    # Its owners let Store apps in again: the findings come back, without news.
+    csrf = await sign_in_as(client, sessionmaker, settings, name="olga", site_roles={"bga": "owner"})
+    response = await client.put("/api/sites/bga/noise", json={"kinds": []}, headers={"X-CSRF-Token": csrf})
+    assert response.status_code == 200, response.text
+    await match_site(sessionmaker, found["site"])
+    assert await widget() == {cve: ("new", None) for cve in ("CVE-2025-1001", "CVE-2025-1002")}
+    async with sessionmaker() as db:
+        assert (await db.scalars(select(FindingEvent))).all() == []

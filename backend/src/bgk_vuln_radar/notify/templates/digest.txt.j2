@@ -1,0 +1,35 @@
+{#- The digest as text. The wording is in words.<language>.j2.
+
+    scope.title, since, until, sections, listed, others, resolved, overview (the news in the radar).
+    Each section (P1, P2): priority, entries (the software entries whose most urgent news has that
+    priority), more (entries left out). Each entry: software, product, packages (an Ubuntu source
+    package's binary packages with news), count, counts (by priority, where they differ), update_to (the highest fix, or ""), advisories (those naming it), no_fix
+    (the distribution has none yet), findings (the first five), more (the others), link (the
+    entry's news since the digest's start). Each finding: vuln_id, title (the CVE's own,
+    untrusted), software, priority, reason, kind, previous, link. Filters: when and day (a date in
+    German time), translate (a reason). Still there for copies of the templates made before the
+    entries: groups (priority, findings one by one). -#}
+{% import "words." ~ language ~ ".j2" as w %}
+{{ w.radar }}: {{ scope.title }}
+{% if since %}
+{{ w.period(since | when(w.weekdays), until | when(w.weekdays)) }}
+{% endif %}
+{% for section in sections %}
+
+{{ section.priority }} {{ w.priorities[section.priority] }}
+{% for entry in section.entries %}
+{% include "software.txt.j2" %}
+{% endfor %}
+{% if section.more %}
+{{ w.more_software(section.more) }}: {{ overview }}
+{% endif %}
+{% endfor %}
+
+{% if others %}
+{{ w.also(others) }}: {{ overview }}
+{% endif %}
+{% if resolved %}
+{{ w.resolved(resolved) }}
+{% endif %}
+
+{{ w.why(scope.title) }}

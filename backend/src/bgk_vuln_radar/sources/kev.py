@@ -33,7 +33,6 @@ class CisaKev(Connector):
     schedule: ClassVar[str] = "7 * * * *"
     interval: ClassVar[timedelta] = timedelta(hours=1)
     allowed_hosts: ClassVar[frozenset[str]] = frozenset({"www.cisa.gov"})
-    max_runtime: ClassVar[timedelta] = timedelta(minutes=15)
 
     URL: ClassVar[str] = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
     #: The catalog is about 1.5 MB; anything near this limit is not the catalog.

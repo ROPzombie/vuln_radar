@@ -1,0 +1,28 @@
+{#- The software entries of a digest or a P1 mail as HTML, by priority (included by both); the
+    values are named in digest.txt.j2. -#}
+{% for section in sections %}
+<h3 style="color:{{ colors[section.priority] }};margin:18px 0 6px">{{ section.priority }} {{ w.priorities[section.priority] }}</h3>
+<table cellpadding="4" style="border-collapse:collapse;font-size:14px">
+{% for entry in section.entries %}
+{% set fix = " · " ~ w.update_to(entry.update_to) if entry.update_to else " · " ~ w.no_fix if entry.no_fix else "" %}
+<tr style="border-top:1px solid #dee2e6;vertical-align:top">
+<td><b><a href="{{ entry.link }}">{{ entry.software }}</a></b>{{ " · " ~ w.packages(entry.packages) if entry.packages > 1 and w.packages is defined else "" }}
+{% if entry.count == 1 %}
+{% set finding = entry.findings[0] %}
+<br><a href="{{ finding.link }}">{{ finding.vuln_id }}</a> <span style="color:#495057">{{ finding.reason | translate(w.reasons) }} · {{ w.change(finding) }}{{ fix }}{{ " (" ~ entry.advisories ~ ")" if entry.advisories else "" }}</span>
+{% if finding.title %}<br><span style="color:#495057">{{ finding.title }}</span>{% endif %}
+{% else %}
+<br>{{ w.vulnerabilities(entry.count) }}{{ " (" ~ entry.counts ~ ")" if entry.counts else "" }}{{ fix }}{{ " (" ~ entry.advisories ~ ")" if entry.advisories else "" }}
+{% for finding in entry.findings %}
+<br><a href="{{ finding.link }}">{{ finding.vuln_id }}</a> <span style="color:#495057">{{ finding.reason | translate(w.reasons) }} · {{ w.change(finding) }}</span>
+{% endfor %}
+{% if entry.more %}<br><a href="{{ entry.link }}">{{ w.more(entry.more) }}</a>{% endif %}
+{% endif %}
+</td>
+</tr>
+{% endfor %}
+</table>
+{% if section.more %}
+<p><a href="{{ overview }}">{{ w.more_software(section.more) }}</a></p>
+{% endif %}
+{% endfor %}

@@ -195,10 +195,6 @@ export function UsersPage(): JSX.Element {
       <Group justify="space-between" align="flex-start">
         <Stack gap={4}>
           <Title order={2}>Users</Title>
-          <Text c="dimmed" maw={760}>
-            Local accounts sign in with password and authenticator code; you create them here and their owners set
-            them up through a one-time link. With single sign-on, people appear after their first sign-in.
-          </Text>
         </Stack>
         {config.data?.local && (
           <Button

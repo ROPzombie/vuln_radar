@@ -26,7 +26,17 @@ from sqlalchemy.engine import URL, make_url
 from bgk_vuln_radar import __version__
 
 #: Settings that hold secrets. Each one can be read from ``RADAR_<NAME>_FILE``.
-SECRET_SETTINGS = ("database_url", "db_password", "app_secret_key", "oidc_client_secret", "rapid7_api_key")
+SECRET_SETTINGS = (
+    "database_url",
+    "db_password",
+    "app_secret_key",
+    "oidc_client_secret",
+    "rapid7_api_key",
+    "github_token",
+    "nvd_api_key",
+    "smtp_password",
+    "teams_webhook",
+)
 
 _SLUG = r"[a-z0-9][a-z0-9-]{1,39}"
 _GROUP_GRANT = re.compile(rf"^(admin|site:{_SLUG}:(viewer|analyst|owner)|team:{_SLUG}:{_SLUG}:(viewer|analyst))$")
@@ -111,6 +121,36 @@ class Settings(BaseSettings):
     #: How long to wait for Rapid7 to finish an export.
     rapid7_export_timeout_seconds: int = Field(default=7200, ge=60)
 
+    #: GitHub access token without any scopes, for api.github.com (CVE List V5 releases):
+    #: 5,000 instead of 60 requests per hour, which an egress address shared with other
+    #: machines can use up. Optional.
+    github_token: SecretStr | None = None
+    #: NVD API key, for services.nvd.nist.gov: 50 instead of 5 requests per 30 seconds.
+    #: Optional; read by the NVD feed (phase 1).
+    nvd_api_key: SecretStr | None = None
+    #: The SMTP relay for the digest and the P1 mails (worker-egress sends them); unset: no mail.
+    smtp_host: str | None = None
+    #: Default: 25, or 465 with ``ssl``.
+    smtp_port: int | None = Field(default=None, ge=1, le=65535)
+    smtp_security: Literal["starttls", "ssl", "none"] = "starttls"
+    #: A CA bundle for the relay's certificate (an internal CA); unset: the system's.
+    smtp_ca_file: Path | None = None
+    #: Off only for a relay whose certificate cannot be checked; logged as a warning with each batch.
+    smtp_verify_tls: bool = True
+    #: Only if the relay wants a login; the password comes from ``RADAR_SMTP_PASSWORD_FILE``.
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    #: The sender, e.g. ``Vulnerability radar <vulnerability-radar@example.org>``.
+    mail_from: str | None = None
+    #: Changed mail templates (the host's mail-templates folder); a file there replaces the radar's own.
+    mail_templates_dir: Path | None = None
+    #: The webhook of a Teams channel's workflow (``RADAR_TEAMS_WEBHOOK_FILE``): P1 cards and the digest for every
+    #: site go there (``notify/teams.py``); unset: no cards.
+    teams_webhook: SecretStr | None = None
+    #: Where worker-egress keeps large feed files while it reads them (the CVE List V5
+    #: baseline needs about 1.4 GB); a volume of its own.
+    feed_staging_dir: Path = Path("/var/lib/radar/feeds")
+
     http_user_agent: str = f"bgk-vuln-radar/{__version__}"
     #: Request bodies above this size are refused (uploads have their own limit).
     max_body_bytes: int = Field(default=1_048_576, ge=1024)
@@ -137,12 +177,28 @@ class Settings(BaseSettings):
         "database_url",
         "db_password",
         "rapid7_api_key",
+        "github_token",
+        "nvd_api_key",
+        "smtp_host",
+        "smtp_port",
+        "smtp_ca_file",
+        "smtp_username",
+        "smtp_password",
+        "mail_from",
+        "teams_webhook",
         mode="before",
     )
     @classmethod
     def _empty_is_unset(cls, value: object) -> object:
         # docker compose passes unset variables as "" (`${VAR:-}`).
         return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("teams_webhook")
+    @classmethod
+    def _webhook_is_https(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and urlsplit(value.get_secret_value().strip()).scheme != "https":
+            raise ValueError("teams_webhook must be an https URL")
+        return SecretStr(value.get_secret_value().strip()) if value is not None else None
 
     # ``environment`` is declared first, so it is already in ``info.data`` here.
     @field_validator("public_url", "host_origin")

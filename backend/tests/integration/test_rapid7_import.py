@@ -3,20 +3,26 @@
 from __future__ import annotations
 
 import shutil
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import pyarrow.parquet as pq
 import pytest
 from pydantic import SecretStr
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from bgk_vuln_radar.core.settings import Settings
+from bgk_vuln_radar.inventory.detections import VULNERABILITY_COLUMNS
 from bgk_vuln_radar.inventory.rapid7 import run_dir
 from bgk_vuln_radar.inventory.runs import fetch, import_files
 from bgk_vuln_radar.models import (
+    ExposureGroup,
     InventoryImport,
     InventorySource,
+    Rapid7Detection,
+    Rapid7DetectionTeam,
     Rapid7GroupSet,
     Rapid7Run,
     SiteRapid7Group,
@@ -77,11 +83,32 @@ async def test_an_import_fills_each_site_and_forgets_the_machines(
         assert record.status == "done" and record.is_baseline and record.added == 9
         assert record.coverage["groups"]["DMZ"] == 1
         assert await db.scalar(select(func.count()).select_from(Rapid7GroupSet)) == 4
-        # No machine is stored anywhere: no host name, IP, agent or asset ID in any inventory table.
-        for table in ("software", "software_team", "inventory_import", "rapid7_group_set", "rapid7_run"):
+        # What InsightVM found, per site and team and CVE: machines, not rows (two checks each).
+        found = {
+            (d.site_id, d.cve_id): (d.machines, d.rapid7_ids, d.first_found)
+            for d in await db.scalars(select(Rapid7Detection))
+        }
+        assert found == {
+            (scenario.bgk, "CVE-2024-6387"): (2, ["ubuntu-cve-2024-6387"], datetime(2026, 8, 15, 12, 30, tzinfo=UTC)),
+            (scenario.bgk, "CVE-2025-59230"): (1, ["msft-cve-2025-59230"], datetime(2026, 10, 15, 3, 0, tzinfo=UTC)),
+            (scenario.bga, "CVE-2025-59230"): (1, ["msft-cve-2025-59230"], datetime(2026, 10, 16, tzinfo=UTC)),
+            (scenario.bga, "CVE-2025-11111"): (1, ["google-chrome-cve-2025-11111"], datetime(2026, 10, 20, tzinfo=UTC)),
+            (scenario.bga, "CVE-2025-22222"): (1, ["google-chrome-cve-2025-11111"], datetime(2026, 10, 20, tzinfo=UTC)),
+        }
+        teams = {
+            (t.cve_id, t.team_id, t.machines, tuple(t.rapid7_ids))
+            for t in await db.scalars(select(Rapid7DetectionTeam))
+        }
+        assert teams == {
+            ("CVE-2024-6387", scenario.linux, 2, ("ubuntu-cve-2024-6387",)),
+            ("CVE-2025-59230", scenario.windows, 1, ("msft-cve-2025-59230",)),
+        }
+        # No machine is stored anywhere: no host name, IP, agent or asset ID, no proof in any table.
+        tables = ("software", "software_team", "inventory_import", "rapid7_group_set", "rapid7_run")
+        for table in (*tables, "rapid7_detection", "rapid7_detection_team"):
             query = f"SELECT coalesce(string_agg(t::text, ' '), '') FROM {table} t"  # noqa: S608 - fixed names
             dump = (await db.execute(text(query))).scalar_one()
-            for secret in ("secret-host", "10.0.0.1", '"m1"', "agent-m"):
+            for secret in ("secret-host", "10.0.0.1", '"m1"', "agent-m", "secret-proof", "ghost"):
                 assert secret not in dump, f"{secret} in {table}"
     assert not run_dir(staged.rapid7_staging_dir, run_id).exists(), "the files are deleted after the import"
 
@@ -114,21 +141,83 @@ async def test_missing_software_goes_after_three_imports(
         assert (await latest_import(db, scenario.bgk)).removed == 1
 
 
-@pytest.mark.parametrize("groups", [["Renamed group"], ["BGK Windows"]], ids=["matches nothing", "shrinks below half"])
-async def test_a_selection_that_suddenly_shrinks_keeps_the_stack(
-    sessionmaker: async_sessionmaker[AsyncSession], staged: Settings, groups: list[str]
+async def test_new_exposures_move_the_entries_with_their_findings(
+    sessionmaker: async_sessionmaker[AsyncSession], staged: Settings
 ) -> None:
+    scenario = await create_scenario(sessionmaker)
+    await run_import(sessionmaker, staged, scenario_machines())
+
+    async def entries() -> dict[tuple[str, str], Software]:
+        async with sessionmaker() as db:
+            return {
+                (s.product, s.exposure): s
+                for s in await db.scalars(select(Software).where(Software.site_id == scenario.bgk))
+            }
+
+    before = await entries()
+    async with sessionmaker() as db:  # an admin says what "BGK Linux" stands for
+        db.add(ExposureGroup(group_name="BGK Linux", exposure="internal"))
+        await db.commit()
+    await run_import(sessionmaker, staged, scenario_machines())
+    after = await entries()
+    # m1's software had no exposure and is internal now: the same entries; m2's stays in the DMZ (it ranks first).
+    for product in ("openssl", "nginx"):
+        assert after[(product, "internal")].id == before[(product, "unknown")].id
+        assert after[(product, "internal")].changed_at is not None  # the matching after it: no news of them
+        assert after[(product, "dmz")].id == before[(product, "dmz")].id
+        assert after[(product, "dmz")].changed_at is None
+        assert (product, "unknown") not in after
+    async with sessionmaker() as db:
+        record = await latest_import(db, scenario.bgk)
+    assert (record.added, record.removed, record.missing) == (0, 0, 0)
+    assert record.coverage["exposures"] == {"BGK Linux": "internal", "DMZ": "dmz"}
+
+    # A machine that went into the DMZ moves its software too, but that is news as before.
+    machines = scenario_machines()
+    machines[2].groups.append("DMZ")  # m3, Windows: Chrome and 7-Zip
+    await run_import(sessionmaker, staged, machines)
+    moved = await entries()
+    assert moved[("Google Chrome", "dmz")].id == after[("Google Chrome", "unknown")].id
+    assert moved[("Google Chrome", "dmz")].changed_at is None
+
+
+@pytest.mark.parametrize("left", [set(), {"m3"}], ids=["matches nothing", "shrinks below half"])
+async def test_a_selection_that_suddenly_shrinks_keeps_the_stack(
+    sessionmaker: async_sessionmaker[AsyncSession], staged: Settings, left: set[str]
+) -> None:
+    """Rapid7 renamed the site's asset group, or its export lost machines; the selection is the same."""
+    scenario = await create_scenario(sessionmaker)
+    await run_import(sessionmaker, staged, scenario_machines())
+    machines = scenario_machines()
+    for machine in machines:
+        if machine.asset_id not in left:
+            machine.groups = [group for group in machine.groups if group != "BGK all"]
+    for _ in range(2):  # and again: the last import that was done still counts
+        await run_import(sessionmaker, staged, machines)
+        async with sessionmaker() as db:
+            record = await latest_import(db, scenario.bgk)
+            assert record.status == "held" and "kept" in (record.message or "")
+            assert await db.scalar(select(func.count()).where(Software.site_id == scenario.bgk)) == 9
+            # Its detections are kept with the software.
+            assert await db.scalar(select(func.count()).where(Rapid7Detection.site_id == scenario.bgk)) == 2
+
+
+async def test_a_narrower_selection_shrinks_the_site(
+    sessionmaker: async_sessionmaker[AsyncSession], staged: Settings
+) -> None:
+    """An admin chose fewer asset groups: that is no broken export, and the import goes ahead."""
     scenario = await create_scenario(sessionmaker)
     await run_import(sessionmaker, staged, scenario_machines())
     async with sessionmaker() as db:
         await db.execute(delete(SiteRapid7Group).where(SiteRapid7Group.site_id == scenario.bgk))
-        db.add_all([SiteRapid7Group(site_id=scenario.bgk, group_name=group) for group in groups])
+        db.add(SiteRapid7Group(site_id=scenario.bgk, group_name="BGK Windows"))  # 1 of its 3 machines
         await db.commit()
     await run_import(sessionmaker, staged, scenario_machines())
     async with sessionmaker() as db:
         record = await latest_import(db, scenario.bgk)
-        assert record.status == "held" and "kept" in (record.message or "")
-        assert await db.scalar(select(func.count()).where(Software.site_id == scenario.bgk)) == 9
+    assert (record.status, record.machines) == ("done", 1)
+    assert record.coverage["selection"] == ["BGK Windows"]
+    assert record.missing > 0  # the Linux machines' software, removed after three such imports
 
 
 class FakeExports:
@@ -176,6 +265,9 @@ async def test_the_download_stage_hands_over_to_the_import(
     settings = staged.model_copy(update={"rapid7_api_key": SecretStr("the-key")})
     stale = run_dir(settings.rapid7_staging_dir, 999)
     stale.mkdir(parents=True)  # left over from a crashed run
+    # Downloaded before; its import is queued behind this download ("Sync now" during it).
+    waiting = await new_run(sessionmaker)
+    write_export(run_dir(settings.rapid7_staging_dir, waiting), scenario_machines())
     run_id = await fetch(settings, sessionmaker, "test", client=FakeBulk)
     assert run_id is not None
     assert calls == [
@@ -183,11 +275,14 @@ async def test_the_download_stage_hands_over_to_the_import(
         "wait software-export",
         "wait vulnerability-export",
         "download software-export ['asset_software']",
-        "download vulnerability-export ['asset']",
+        "download vulnerability-export ['asset', 'asset_vulnerability']",
     ]
     assert not stale.exists()
+    await import_files(settings, sessionmaker, waiting)
     await import_files(settings, sessionmaker, run_id)
     async with sessionmaker() as db:
+        before = await db.get(Rapid7Run, waiting)
+        assert before is not None and before.status == "done", "the waiting import still had its files"
         run = await db.get(Rapid7Run, run_id)
         assert run is not None and run.status == "done" and run.software_export_id == "software-export"
 
@@ -199,3 +294,20 @@ async def test_without_a_key_the_run_fails_and_says_why(
     async with sessionmaker() as db:
         run = await db.scalar(select(Rapid7Run))
         assert run is not None and run.status == "failed" and "no Rapid7 API key" in (run.message or "")
+
+
+async def test_the_detections_table_is_read_without_proof_or_host_data(
+    sessionmaker: async_sessionmaker[AsyncSession], staged: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await create_scenario(sessionmaker)
+    read: list[list[str] | None] = []
+    original = pq.ParquetFile.iter_batches
+
+    def recording(self: pq.ParquetFile, *args: Any, **kwargs: Any) -> Any:
+        read.append(kwargs.get("columns"))
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(pq.ParquetFile, "iter_batches", recording)
+    await run_import(sessionmaker, staged, scenario_machines())
+    assert VULNERABILITY_COLUMNS in read
+    assert all(columns is not None and "proof" not in columns for columns in read)

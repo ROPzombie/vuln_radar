@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatAge, formatDateTime } from "./format";
+import { formatAge, formatDate, formatDateTime } from "./format";
 
 const NOW = Date.parse("2026-10-22T09:00:00Z");
 
@@ -15,5 +15,6 @@ describe("format", () => {
   it("shows times in German time", () => {
     expect(formatDateTime("2026-10-22T09:13:00Z")).toBe("22.10.26, 11:13");
     expect(formatDateTime(undefined)).toBe("–");
+    expect(formatDate("2026-08-31T23:30:00Z")).toBe("01.09.26");
   });
 });

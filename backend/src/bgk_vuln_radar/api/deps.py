@@ -126,6 +126,24 @@ class SiteAccess:
         """
         return highest_role([self.role, *(self.team_roles.get(team_id) for team_id in team_ids)])
 
+    def analyst_teams(self) -> set[uuid.UUID]:
+        return {team for team, role in self.team_roles.items() if ROLE_RANK[role] >= ROLE_RANK["analyst"]}
+
+    def may_own(self, before: set[uuid.UUID], after: set[uuid.UUID], *, new: bool = False) -> bool:
+        """Whether the caller may give software that ``before`` own (or ``new`` software) the owners ``after``
+        (software added by hand, lists). The site's analysts and owners may anything; analysts of teams
+        change only what one of their teams owns, add or remove only their own teams, and leave it a team."""
+        if self.role is not None and ROLE_RANK[self.role] >= ROLE_RANK["analyst"]:
+            return True
+        mine = self.analyst_teams()
+        return (new or bool(before & mine)) and bool(after) and (before ^ after) <= mine
+
+    def may_remove(self, owners: set[uuid.UUID]) -> bool:
+        """Whether the caller may remove software that ``owners`` own: only their own teams' (see ``may_own``)."""
+        if self.role is not None and ROLE_RANK[self.role] >= ROLE_RANK["analyst"]:
+            return True
+        return bool(owners) and owners <= self.analyst_teams()
+
 
 def site_access(minimum: str, *, teams: bool = False) -> Callable[..., Awaitable[SiteAccess]]:
     """Dependency for routes under ``/api/sites/{slug}`` that need at least ``minimum``.

@@ -43,6 +43,27 @@ def test_an_empty_secret_file_means_not_set(tmp_path, monkeypatch: pytest.Monkey
     assert settings.oidc_client_secret is None and not settings.oidc_enabled
 
 
+def test_feed_keys_are_read_from_files(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setenv("RADAR_PUBLIC_URL", "https://radar.example.org")
+    monkeypatch.setenv("RADAR_APP_SECRET_KEY_FILE", _secret_file(tmp_path, "key", "k" * 40))
+    monkeypatch.setenv("RADAR_DB_PASSWORD_FILE", _secret_file(tmp_path, "db", "pw"))
+    monkeypatch.setenv("RADAR_NVD_API_KEY_FILE", _secret_file(tmp_path, "nvd", "nvd-key"))
+    monkeypatch.setenv("RADAR_GITHUB_TOKEN_FILE", _secret_file(tmp_path, "github", ""))
+    settings = load_settings()
+    assert settings.nvd_api_key is not None and settings.nvd_api_key.get_secret_value() == "nvd-key"
+    assert settings.github_token is None
+
+
+@pytest.mark.parametrize("name", ["RADAR_RAPID7_API_KEY", "RADAR_GITHUB_TOKEN", "RADAR_NVD_API_KEY"])
+def test_production_refuses_feed_keys_in_plain_variables(tmp_path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setenv("RADAR_PUBLIC_URL", "https://radar.example.org")
+    monkeypatch.setenv("RADAR_APP_SECRET_KEY_FILE", _secret_file(tmp_path, "key", "k" * 40))
+    monkeypatch.setenv("RADAR_DB_PASSWORD_FILE", _secret_file(tmp_path, "db", "pw"))
+    monkeypatch.setenv(name, "a-key")
+    with pytest.raises(SettingsError, match=name):
+        load_settings()
+
+
 def test_empty_variables_from_compose_mean_not_set() -> None:
     settings = make_settings(oidc_issuer="", oidc_client_id=" ")
     assert settings.oidc_issuer is None and settings.oidc_client_id is None and not settings.oidc_enabled

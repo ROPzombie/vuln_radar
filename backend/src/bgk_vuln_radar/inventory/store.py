@@ -3,17 +3,23 @@
 from __future__ import annotations
 
 import uuid
+from collections import defaultdict
+from collections.abc import Mapping
 from datetime import datetime
 
 import structlog
 from sqlalchemy import delete, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from bgk_vuln_radar.core.bulk import copy_rows, table_of
+from bgk_vuln_radar.inventory.detections import Detection
 from bgk_vuln_radar.inventory.rapid7 import Machines, Selection, SiteStack, group_sets
 from bgk_vuln_radar.models import (
     ExposureGroup,
     InventoryImport,
     InventorySource,
+    Rapid7Detection,
+    Rapid7DetectionTeam,
     Rapid7GroupSet,
     SiteRapid7Group,
     Software,
@@ -28,7 +34,7 @@ log = structlog.get_logger(__name__)
 RAPID7_SOURCE_NAME = "Rapid7"
 #: Imports in a row an entry may be missing before it is removed (agents miss check-ins).
 MISSING_RUNS_LIMIT = 3
-#: A selection that suddenly matches fewer machines than this share of the last import is held.
+#: An unchanged selection that suddenly matches fewer machines than this share of the last import is held.
 SHRINK_LIMIT = 0.5
 
 
@@ -76,8 +82,16 @@ async def rapid7_source(db: AsyncSession, site_id: uuid.UUID) -> InventorySource
     return source
 
 
-async def store_stack(db: AsyncSession, stack: SiteStack, run_id: int, now: datetime) -> InventoryImport:
-    """Replace a site's Rapid7 entries with ``stack``, unless the selection suddenly shrank."""
+async def store_stack(
+    db: AsyncSession, stack: SiteStack, run_id: int, now: datetime, exposures: Mapping[str, str] | None = None
+) -> InventoryImport:
+    """Replace a site's Rapid7 entries with ``stack``, unless its unchanged selection suddenly shrank.
+
+    ``exposures``: the asset groups that stand for an exposure, as the import used them. Software whose
+    exposure changed stays the same entry, with its findings and their triage. Where admins chose the groups'
+    exposures anew since the last import, the matching after it brings no news of the entries that moved
+    (``Software.changed_at``); a machine that went into the DMZ is news as before.
+    """
     site_id = stack.selection.site_id
     source = await rapid7_source(db, site_id)
     last = await db.scalar(
@@ -87,8 +101,10 @@ async def store_stack(db: AsyncSession, stack: SiteStack, run_id: int, now: date
         .limit(1)
     )
     coverage = {
+        "selection": sorted(stack.selection.groups),
         "groups": dict(stack.group_machines.most_common()),
         "teams": {str(team): len(machines) for team, machines in stack.team_machines.items()},
+        "exposures": dict(sorted((exposures or {}).items())),
     }
     record = InventoryImport(
         source_id=source.id,
@@ -101,8 +117,14 @@ async def store_stack(db: AsyncSession, stack: SiteStack, run_id: int, now: date
         machines_with_software=len(stack.machines_with_software),
         coverage=coverage,
     )
-    # A renamed asset group or a broken export must not empty a site: keep what it had.
-    if not stack.machines or (last is not None and len(stack.machines) < last.machines * SHRINK_LIMIT):
+    # A renamed asset group or a broken export must not empty a site: keep what it had. A
+    # selection an admin changed may shrink it (imports from before this rule recorded none).
+    shrank = (
+        last is not None
+        and last.coverage.get("selection") == coverage["selection"]
+        and len(stack.machines) < last.machines * SHRINK_LIMIT
+    )
+    if not stack.machines or shrank:
         record.status = "held"
         record.is_baseline = False
         before = last.machines if last is not None else 0
@@ -114,15 +136,31 @@ async def store_stack(db: AsyncSession, stack: SiteStack, run_id: int, now: date
         db.add(record)
         return record
 
-    existing = {
-        key: (entry_id, missing)
-        for entry_id, key, missing in await db.execute(
-            select(Software.id, Software.key, Software.missing_runs).where(Software.source_id == source.id)
-        )
-    }
-    inserts, updates, ids = [], [], {}
-    for entry in stack.entries.values():
-        key = entry.key
+    remapped = last is not None and last.coverage.get("exposures") != coverage["exposures"]
+    rows = await db.execute(
+        select(
+            Software.id,
+            Software.key,
+            Software.missing_runs,
+            Software.vendor,
+            Software.product,
+            Software.version,
+            Software.platform,
+            Software.is_os,
+        ).where(Software.source_id == source.id)
+    )
+    existing = {row.key: row for row in rows}
+    seen = {entry.key for entry in stack.entries.values()}
+    # Entries the import no longer has, by what they are but their exposure: their software may have moved.
+    vacated: dict[tuple[object, ...], list[str]] = defaultdict(list)
+    for row in existing.values():
+        if row.key not in seen:
+            vacated[(row.vendor, row.product, row.version, row.platform, row.is_os)].append(row.key)
+    known = {(row.vendor, row.product, row.version, row.platform, row.is_os) for row in existing.values()}
+    inserts, updates, moves, ids = [], [], [], {}
+    # Where the machines of one entry now have two exposures, the larger part keeps the entry.
+    for entry in sorted(stack.entries.values(), key=lambda entry: -len(entry.machines)):
+        key, what = entry.key, (entry.vendor, entry.product, entry.version, entry.platform, entry.is_os)
         values = {
             "installations": len(entry.machines),
             "certainty": entry.certainty,
@@ -133,8 +171,13 @@ async def store_stack(db: AsyncSession, stack: SiteStack, run_id: int, now: date
             "missing_runs": 0,
         }
         if key in existing:
-            ids[key] = existing[key][0]
-            updates.append({"id": existing[key][0], **values})
+            ids[key] = existing[key].id
+            updates.append({"id": existing[key].id, **values})
+        elif vacated.get(what):
+            moved = existing.pop(vacated[what].pop(0))
+            ids[key] = moved.id
+            changed = now if remapped else None
+            moves.append({"id": moved.id, "key": key, "exposure": entry.exposure, "changed_at": changed, **values})
         else:
             ids[key] = new_id()
             inserts.append(
@@ -151,22 +194,26 @@ async def store_stack(db: AsyncSession, stack: SiteStack, run_id: int, now: date
                     "exposure": entry.exposure,
                     "is_os": entry.is_os,
                     "first_seen": now,
+                    # Software the site had, on machines of another exposure now.
+                    "changed_at": now if remapped and what in known else None,
                     **values,
                 }
             )
     gone, missing = [], []
-    for key, (entry_id, missing_runs) in existing.items():
+    for key, row in existing.items():
         if key in ids:
             continue
-        if missing_runs + 1 >= MISSING_RUNS_LIMIT:
-            gone.append(entry_id)
+        if row.missing_runs + 1 >= MISSING_RUNS_LIMIT:
+            gone.append(row.id)
         else:
-            missing.append({"id": entry_id, "missing_runs": missing_runs + 1})
+            missing.append({"id": row.id, "missing_runs": row.missing_runs + 1})
     if inserts:
         await db.execute(insert(Software), inserts)
-    for batch in (updates, missing):  # by primary key; one statement shape per batch
+    for batch in (updates, moves, missing):  # by primary key; one statement shape per batch
         if batch:
             await db.execute(update(Software), batch)
+    if moves:
+        log.info("rapid7.exposure_moved", site_id=str(site_id), entries=len(moves), remapped=remapped)
     if gone:
         await db.execute(delete(Software).where(Software.id.in_(gone)))
 
@@ -190,6 +237,36 @@ async def store_stack(db: AsyncSession, stack: SiteStack, run_id: int, now: date
     record.missing = len(missing)
     db.add(record)
     return record
+
+
+async def store_detections(db: AsyncSession, site_id: uuid.UUID, detections: list[Detection], now: datetime) -> None:
+    """Replace a site's Rapid7 detections; its teams' counts go with them."""
+    await db.execute(delete(Rapid7Detection).where(Rapid7Detection.site_id == site_id))
+    rows = [
+        {
+            "site_id": site_id,
+            "cve_id": detection.cve_id,
+            "rapid7_ids": detection.rapid7_ids,
+            "machines": detection.machines,
+            "first_found": detection.first_found,
+            "imported_at": now,
+        }
+        for detection in detections
+    ]
+    await copy_rows(db, table_of(Rapid7Detection), rows)
+    teams = [
+        {
+            "site_id": site_id,
+            "cve_id": detection.cve_id,
+            "team_id": team,
+            "rapid7_ids": names,
+            "machines": count,
+            "first_found": first_found,
+        }
+        for detection in detections
+        for team, (count, names, first_found) in detection.teams.items()
+    ]
+    await copy_rows(db, table_of(Rapid7DetectionTeam), teams)
 
 
 async def store_catalog(db: AsyncSession, machines: Machines, machines_with_software: set[int]) -> None:

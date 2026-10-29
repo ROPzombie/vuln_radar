@@ -1,0 +1,15 @@
+{#- The findings one by one, by priority: how digest.html.j2 and alert.html.j2 listed them before
+    the software entries (software.html.j2). Kept for copies of those made before. -#}
+{% for priority, findings in groups %}
+<h3 style="color:{{ colors[priority] }};margin:18px 0 6px">{{ priority }} {{ w.priorities[priority] }} ({{ findings | length }})</h3>
+<table cellpadding="4" style="border-collapse:collapse;font-size:14px">
+{% for finding in findings %}
+<tr style="border-top:1px solid #dee2e6;vertical-align:top">
+<td><a href="{{ finding.link }}">{{ finding.vuln_id }}</a></td>
+<td><b>{{ finding.software }}</b>
+{% if finding.title %}<br><span style="color:#495057">{{ finding.title }}</span>{% endif %}
+<br><span style="color:#495057">{{ finding.reason | translate(w.reasons) }} · {{ w.change(finding) }}</span></td>
+</tr>
+{% endfor %}
+</table>
+{% endfor %}

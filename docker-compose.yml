@@ -4,11 +4,13 @@
 #                  forwards /api/ to api
 #   api            FastAPI; talks to the IdP for sign-in, nothing else outside
 #   worker         background jobs that need no internet: maintenance, the
-#                  aggregation of the Rapid7 export (later file imports and
-#                  matching). Parses uploaded and downloaded files.
+#                  aggregation of the Rapid7 export, the normalisation of feed
+#                  records (later file imports and matching). Parses uploaded
+#                  files and the Rapid7 export.
 #   worker-egress  the only container that fetches vulnerability feeds and the
-#                  Rapid7 export (directly over HTTPS; no corporate proxy).
-#                  Never parses them.
+#                  Rapid7 export (directly over HTTPS; no corporate proxy). It
+#                  stores feed records as delivered; it never parses the Rapid7
+#                  export or uploads.
 #   db             PostgreSQL 18: data and job queue
 #   migrate        one-shot: schema migrations and privileges, before api and workers
 #
@@ -22,7 +24,7 @@
 #
 # Deploy (details in DEPLOYMENT.md):
 #   cp .env.example .env                   # review every value
-#   mkdir -p -m 700 secrets                # four secret files, step 3
+#   mkdir -p -m 700 secrets                # the secret files, step 3
 #   # certs/fullchain.pem + certs/privkey.pem, readable by UID 101, step 4
 #   docker compose up -d --build
 #   docker compose ps                      # wait for "(healthy)"
@@ -87,6 +89,34 @@ services:
     # The image's postgres user (alpine: 70). Running as it from the start
     # means the entrypoint needs no root and no capabilities.
     user: "70:70"
+    # Tuned for mem_limit 4g (change them together); the defaults are sized for
+    # a 128 MB machine. docs/PLAN.md, "Database performance".
+    command:
+      - postgres
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - effective_cache_size=3GB
+      - -c
+      - work_mem=16MB
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
+      - max_connections=100
+      # Assumes SSD-backed storage, as usual for VMs; set 4 on spinning disks.
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - max_wal_size=2GB
+      - -c
+      - wal_compression=lz4
+      - -c
+      - default_toast_compression=lz4
+      # Query statistics (schema "monitoring", which the app role cannot read).
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - track_io_timing=on
     environment:
       # Owner of the database and the schema; used by `migrate` only.
       POSTGRES_USER: radar_owner
@@ -159,6 +189,11 @@ services:
       RADAR_OIDC_GROUPS_CLAIM: ${RADAR_OIDC_GROUPS_CLAIM:-groups}
       RADAR_OIDC_GROUP_MAP: ${RADAR_OIDC_GROUP_MAP:-{}}
       RADAR_SESSION_IDLE_MINUTES: ${RADAR_SESSION_IDLE_MINUTES:-30}
+      # Only to tell users whether mail can be sent; worker-egress sends it.
+      RADAR_SMTP_HOST: ${SMTP_HOST:-}
+      RADAR_MAIL_FROM: ${MAIL_FROM:-}
+      # Changed mail templates, for the digest preview.
+      RADAR_MAIL_TEMPLATES_DIR: /etc/bgk-vuln-radar/mail-templates
       # Outbound proxy for the IdP's token endpoint, if the host needs one.
       HTTPS_PROXY: ${HTTPS_PROXY:-}
       NO_PROXY: ${NO_PROXY:-}
@@ -166,6 +201,9 @@ services:
       - db_app_password
       - app_secret_key
       - oidc_client_secret
+    volumes:
+      # Changed mail templates (DEPLOYMENT.md, step 16); empty or missing: the radar's own.
+      - ./mail-templates:/etc/bgk-vuln-radar/mail-templates:ro,z
     networks:
       - edge
       - backend
@@ -187,7 +225,7 @@ services:
   worker:
     <<: *backend
     container_name: radar-worker
-    command: ["worker", "--queues", "maintenance,import"]
+    command: ["worker", "--queues", "maintenance,import,match"]
     environment:
       <<: *backend-env
     secrets:
@@ -210,19 +248,43 @@ services:
     environment:
       <<: *backend-env
       # Feeds are fetched directly; set HTTPS_PROXY only if a corporate proxy
-      # is introduced (README.md, "Egress allowlist").
+      # is introduced (DEPLOYMENT.md, "Firewall requirements").
       HTTPS_PROXY: ${HTTPS_PROXY:-}
       NO_PROXY: ${NO_PROXY:-}
       # Rapid7 Bulk Export (daily software import); only this container has the key.
       RADAR_RAPID7_API_KEY_FILE: /run/secrets/rapid7_api_key
       RADAR_RAPID7_REGION: ${RAPID7_REGION:-eu}
+      # Optional GitHub token for the CVE List V5 releases (rate limit).
+      RADAR_GITHUB_TOKEN_FILE: /run/secrets/github_token
+      # Optional NVD API key (rate limit), for the NVD feed.
+      RADAR_NVD_API_KEY_FILE: /run/secrets/nvd_api_key
+      # The SMTP relay for the digest and the P1 mails (DEPLOYMENT.md, step 16); unset: no mail.
+      RADAR_SMTP_HOST: ${SMTP_HOST:-}
+      RADAR_SMTP_PORT: ${SMTP_PORT:-}
+      RADAR_SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+      RADAR_SMTP_VERIFY_TLS: ${SMTP_VERIFY_TLS:-true}
+      RADAR_SMTP_CA_FILE: /run/secrets/smtp_ca
+      RADAR_SMTP_USERNAME: ${SMTP_USERNAME:-}
+      RADAR_SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+      RADAR_MAIL_FROM: ${MAIL_FROM:-}
+      RADAR_MAIL_TEMPLATES_DIR: /etc/bgk-vuln-radar/mail-templates
+      RADAR_TEAMS_WEBHOOK_FILE: /run/secrets/teams_webhook
     secrets:
       - db_app_password
       - app_secret_key
       - rapid7_api_key
-    # Downloaded export files wait here until the worker has imported them.
+      - github_token
+      - nvd_api_key
+      - smtp_ca
+      - smtp_password
+      - teams_webhook
     volumes:
+      # Downloaded export files wait here until the worker has imported them.
       - rapid7-staging:/var/lib/radar/rapid7
+      # Large feed files while they are read (the CVE baseline: about 1.4 GB).
+      - feed-staging:/var/lib/radar/feeds
+      # Changed mail templates (DEPLOYMENT.md, step 16); empty or missing: the radar's own.
+      - ./mail-templates:/etc/bgk-vuln-radar/mail-templates:ro,z
     networks:
       - backend
       - egress
@@ -300,6 +362,8 @@ volumes:
   db-data:
   # Rapid7 export files between download and import; emptied after each run.
   rapid7-staging:
+  # Large feed downloads of worker-egress while they are read; emptied after each run.
+  feed-staging:
 
 secrets:
   db_owner_password:
@@ -315,3 +379,19 @@ secrets:
   # Leave the file empty to run without the Rapid7 import.
   rapid7_api_key:
     file: ./secrets/rapid7_api_key
+  # GitHub access token without scopes: 5,000 instead of 60 API requests per
+  # hour for the CVE List V5 releases. Empty is fine.
+  github_token:
+    file: ./secrets/github_token
+  # NVD API key: 50 instead of 5 requests per 30 seconds. Empty is fine.
+  nvd_api_key:
+    file: ./secrets/nvd_api_key
+  # The CA bundle of the SMTP relay's certificate, if an internal CA issued it. Empty: the system's.
+  smtp_ca:
+    file: ./secrets/smtp_ca
+  # The relay's password, if it wants a login (SMTP_USERNAME). Empty is fine.
+  smtp_password:
+    file: ./secrets/smtp_password
+  # The webhook URL of a Teams channel's workflow (DEPLOYMENT.md, step 28). Empty: no cards.
+  teams_webhook:
+    file: ./secrets/teams_webhook

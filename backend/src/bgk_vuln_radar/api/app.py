@@ -20,10 +20,15 @@ from bgk_vuln_radar.api.middleware import (
 )
 from bgk_vuln_radar.api.routes import (
     account,
+    added_software,
+    advisories,
     audit,
     auth,
+    findings,
     health,
+    identity,
     inventory,
+    mail,
     meta,
     rapid7,
     session,
@@ -31,6 +36,7 @@ from bgk_vuln_radar.api.routes import (
     sources,
     teams,
     users,
+    vulnerabilities,
 )
 from bgk_vuln_radar.auth.oidc import OidcClient
 from bgk_vuln_radar.core.db import create_engine, create_sessionmaker
@@ -85,7 +91,26 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.settings = settings
-    for module in (health, auth, account, session, sites, teams, inventory, users, sources, rapid7, audit, meta):
+    for module in (
+        health,
+        auth,
+        account,
+        session,
+        sites,
+        teams,
+        inventory,
+        added_software,
+        findings,
+        identity,
+        mail,
+        users,
+        sources,
+        rapid7,
+        vulnerabilities,
+        advisories,
+        audit,
+        meta,
+    ):
         app.include_router(module.router)
     app.add_exception_handler(RequestValidationError, _validation_error)
 

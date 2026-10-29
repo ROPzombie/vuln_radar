@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<oval_definitions xmlns="http://oval.mitre.org/XMLSchema/oval-definitions-5" xmlns:oval="http://oval.mitre.org/XMLSchema/oval-common-5" xmlns:red-def="http://oval.mitre.org/XMLSchema/oval-definitions-5#linux">
+  <generator>
+    <oval:product_name>AlmaLinux OVAL Generator</oval:product_name>
+    <oval:schema_version>5.10</oval:schema_version>
+  </generator>
+  <definitions>
+    <definition class="patch" id="oval:org.almalinux.alsa:def:20253713" version="1">
+      <metadata>
+        <title>ALSA-2025:3713: webkit2gtk3 security update (Important)</title>
+        <reference ref_id="RHSA-2025:3713" source="RHSA" ref_url="https://access.redhat.com/errata/RHSA-2025:3713"/>
+        <reference ref_id="CVE-2025-24201" source="CVE" ref_url="https://access.redhat.com/security/cve/CVE-2025-24201"/>
+        <reference ref_id="ALSA-2025:3713" source="ALSA" ref_url="https://errata.almalinux.org/9/ALSA-2025-3713.html"/>
+        <advisory from="packager@almalinux.org">
+          <severity>Important</severity>
+          <issued date="2025-04-10"/>
+          <updated date="2025-04-10"/>
+        </advisory>
+      </metadata>
+      <criteria operator="AND">
+        <criterion comment="AlmaLinux 9 is installed" test_ref="oval:org.almalinux.alsa:tst:1"/>
+        <criteria operator="OR">
+          <criterion comment="webkit2gtk3 is earlier than 0:2.48.1-1.el9_5" test_ref="oval:org.almalinux.alsa:tst:20253713001"/>
+          <criterion comment="webkit2gtk3 is earlier than 0:2.48.1-1.el9_6" test_ref="oval:org.almalinux.alsa:tst:20253713002"/>
+        </criteria>
+      </criteria>
+    </definition>
+  </definitions>
+  <tests>
+    <red-def:rpmverifyfile_test check="none satisfy" comment="AlmaLinux 9 is installed" id="oval:org.almalinux.alsa:tst:1" version="1">
+      <red-def:object object_ref="oval:org.almalinux.alsa:obj:1"/>
+      <red-def:state state_ref="oval:org.almalinux.alsa:ste:1"/>
+    </red-def:rpmverifyfile_test>
+    <red-def:rpminfo_test check="at least one" comment="webkit2gtk3 is earlier than 0:2.48.1-1.el9_5" id="oval:org.almalinux.alsa:tst:20253713001" version="1">
+      <red-def:object object_ref="oval:org.almalinux.alsa:obj:2"/>
+      <red-def:state state_ref="oval:org.almalinux.alsa:ste:2"/>
+    </red-def:rpminfo_test>
+    <red-def:rpminfo_test check="at least one" comment="webkit2gtk3 is earlier than 0:2.48.1-1.el9_6" id="oval:org.almalinux.alsa:tst:20253713002" version="1">
+      <red-def:object object_ref="oval:org.almalinux.alsa:obj:2"/>
+      <red-def:state state_ref="oval:org.almalinux.alsa:ste:3"/>
+    </red-def:rpminfo_test>
+  </tests>
+  <objects>
+    <red-def:rpmverifyfile_object id="oval:org.almalinux.alsa:obj:1" version="1">
+      <red-def:filepath>/etc/almalinux-release</red-def:filepath>
+    </red-def:rpmverifyfile_object>
+    <red-def:rpminfo_object id="oval:org.almalinux.alsa:obj:2" version="1">
+      <red-def:name>webkit2gtk3</red-def:name>
+    </red-def:rpminfo_object>
+  </objects>
+  <states>
+    <red-def:rpmverifyfile_state id="oval:org.almalinux.alsa:ste:1" version="1">
+      <red-def:name operation="pattern match">^almalinux-release</red-def:name>
+      <red-def:version operation="pattern match">^9[^\d]</red-def:version>
+    </red-def:rpmverifyfile_state>
+    <red-def:rpminfo_state id="oval:org.almalinux.alsa:ste:2" version="1">
+      <red-def:arch datatype="string" operation="pattern match">aarch64|ppc64le|s390x|x86_64</red-def:arch>
+      <red-def:evr datatype="evr_string" operation="less than">0:2.48.1-1.el9_5</red-def:evr>
+    </red-def:rpminfo_state>
+    <red-def:rpminfo_state id="oval:org.almalinux.alsa:ste:3" version="1">
+      <red-def:arch datatype="string" operation="pattern match">aarch64|ppc64le|s390x|x86_64</red-def:arch>
+      <red-def:evr datatype="evr_string" operation="less than">0:2.48.1-1.el9_6</red-def:evr>
+    </red-def:rpminfo_state>
+  </states>
+</oval_definitions>

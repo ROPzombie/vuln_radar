@@ -33,6 +33,7 @@ class AppUser(Base):
         ),
         # Password and TOTP are set (and reset) together.
         CheckConstraint("(password_hash IS NULL) = (totp_secret_enc IS NULL)", name="credentials_pair"),
+        CheckConstraint("mail_language IN ('en', 'de')", name="mail_language"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_id)
@@ -44,6 +45,8 @@ class AppUser(Base):
     subject: Mapped[str | None] = mapped_column(String(255))
     display_name: Mapped[str] = mapped_column(String(200))
     email: Mapped[str | None] = mapped_column(String(320))
+    #: The language of the mails the user asked for: ``en`` or ``de``.
+    mail_language: Mapped[str] = mapped_column(String(2), default="en", server_default="en")
     is_admin: Mapped[bool] = mapped_column(default=False)
     is_active: Mapped[bool] = mapped_column(default=True)
 

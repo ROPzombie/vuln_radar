@@ -3,6 +3,8 @@
 from bgk_vuln_radar.models.audit import AuditLog
 from bgk_vuln_radar.models.auth import AccountSetupToken, AppUser, OidcLoginState, UserSession
 from bgk_vuln_radar.models.base import Base
+from bgk_vuln_radar.models.finding import Finding, FindingEvent, SiteMatch
+from bgk_vuln_radar.models.identity import IdentityGap, IdentityReview, MappingRule, ProductName
 from bgk_vuln_radar.models.ingest import IngestError, IngestRun, RawRecord, SourceState
 from bgk_vuln_radar.models.inventory import (
     EXPOSURES,
@@ -16,8 +18,34 @@ from bgk_vuln_radar.models.inventory import (
     SoftwareTeam,
     TeamRapid7Group,
 )
+from bgk_vuln_radar.models.mail import MailLog, MailSubscription, TeamsPost
+from bgk_vuln_radar.models.rapid7 import (
+    MetasploitModule,
+    MetasploitModuleCve,
+    Rapid7Detection,
+    Rapid7DetectionTeam,
+    Rapid7Post,
+    Rapid7PostCve,
+    Rapid7Vulnerability,
+    Rapid7VulnerabilityCve,
+)
 from bgk_vuln_radar.models.site import SITE_ROLES, Site, SiteMember
 from bgk_vuln_radar.models.team import TEAM_ROLES, Team, TeamMember
+from bgk_vuln_radar.models.vulnerability import (
+    DistroKernel,
+    DistroPackage,
+    EpssScore,
+    EuvdEntry,
+    ExploitdbEntry,
+    ExploitdbEntryCve,
+    KernelAffected,
+    KevEntry,
+    MsrcStatus,
+    NucleiTemplate,
+    VulnAffected,
+    Vulnerability,
+    VulnMetric,
+)
 
 __all__ = [
     "EXPOSURES",
@@ -27,16 +55,43 @@ __all__ = [
     "AppUser",
     "AuditLog",
     "Base",
+    "DistroKernel",
+    "DistroPackage",
+    "EpssScore",
+    "EuvdEntry",
+    "ExploitdbEntry",
+    "ExploitdbEntryCve",
     "ExposureGroup",
+    "Finding",
+    "FindingEvent",
+    "IdentityGap",
+    "IdentityReview",
     "IngestError",
     "IngestRun",
     "InventoryImport",
     "InventorySource",
+    "KernelAffected",
+    "KevEntry",
+    "MailLog",
+    "MailSubscription",
+    "MappingRule",
+    "MetasploitModule",
+    "MetasploitModuleCve",
+    "MsrcStatus",
+    "NucleiTemplate",
     "OidcLoginState",
+    "ProductName",
+    "Rapid7Detection",
+    "Rapid7DetectionTeam",
     "Rapid7GroupSet",
+    "Rapid7Post",
+    "Rapid7PostCve",
     "Rapid7Run",
+    "Rapid7Vulnerability",
+    "Rapid7VulnerabilityCve",
     "RawRecord",
     "Site",
+    "SiteMatch",
     "SiteMember",
     "SiteRapid7Group",
     "Software",
@@ -45,5 +100,9 @@ __all__ = [
     "Team",
     "TeamMember",
     "TeamRapid7Group",
+    "TeamsPost",
     "UserSession",
+    "VulnAffected",
+    "VulnMetric",
+    "Vulnerability",
 ]

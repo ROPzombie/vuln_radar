@@ -1,27 +1,34 @@
 """A Rapid7 import run: download on worker-egress, aggregation on the worker.
 
 The two stages share the staging volume and the job lock ``rapid7``, so a new
-download never starts while files of the last one are still being read.
+download never starts while files of the last one are still being read. The
+lock keeps the queue order: a download queued during another one ("Sync now"
+or the schedule) runs before the other one's import, so it leaves the files of
+runs whose import still waits.
 """
 
 from __future__ import annotations
 
 import asyncio
 import shutil
+import uuid
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import structlog
 from pyr7ivm.export import BulkExport
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from bgk_vuln_radar.core.settings import Settings
+from bgk_vuln_radar.inventory.detections import Detection, read_detections, site_detections
 from bgk_vuln_radar.inventory.rapid7 import (
     ASSET_PREFIX,
     SOFTWARE_PREFIX,
+    VULNERABILITY_PREFIX,
     Aggregate,
     Machines,
     Selection,
@@ -32,7 +39,13 @@ from bgk_vuln_radar.inventory.rapid7 import (
     run_dir,
     table_files,
 )
-from bgk_vuln_radar.inventory.store import load_exposure_groups, load_selections, store_catalog, store_stack
+from bgk_vuln_radar.inventory.store import (
+    load_exposure_groups,
+    load_selections,
+    store_catalog,
+    store_detections,
+    store_stack,
+)
 from bgk_vuln_radar.models import Rapid7Run
 from bgk_vuln_radar.models.base import utcnow
 
@@ -59,11 +72,11 @@ def _describe(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {exc}"[:1000]
 
 
-def _clear_staging(staging: Path, keep: Path) -> None:
+def _clear_staging(staging: Path, keep: set[Path]) -> None:
     """Remove the folders of earlier runs that never got imported (e.g. after a crash)."""
     if staging.is_dir():
         for child in staging.iterdir():
-            if child.is_dir() and child.name.startswith("run-") and child != keep:
+            if child.is_dir() and child.name.startswith("run-") and child not in keep:
                 shutil.rmtree(child, ignore_errors=True)
 
 
@@ -98,8 +111,11 @@ async def fetch(
         db.add(run)
         await db.commit()
         run_id = run.id
+        # This one, and downloads whose import waits behind this run (the job lock keeps the order).
+        running = await db.scalars(select(Rapid7Run.id).where(Rapid7Run.status == "running"))
+        keep = {run_dir(settings.rapid7_staging_dir, other) for other in running}
     directory = run_dir(settings.rapid7_staging_dir, run_id)
-    _clear_staging(settings.rapid7_staging_dir, keep=directory)
+    _clear_staging(settings.rapid7_staging_dir, keep=keep)
     log.info("rapid7.fetch_started", run_id=run_id, trigger=trigger)
     try:
         if settings.rapid7_api_key is None:
@@ -127,15 +143,41 @@ async def fetch(
     return run_id
 
 
-def _read(
-    directory: Path, selections: Sequence[Selection], exposure_groups: dict[str, str]
-) -> tuple[Machines, Aggregate]:
+async def interrupt_download(db: AsyncSession) -> None:
+    """Mark the download in progress interrupted: the worker doing it died.
+
+    Downloads and imports run one at a time (they share the job lock), so a
+    running run without export IDs is the dead job's download.
+    """
+    await db.execute(
+        update(Rapid7Run)
+        .where(Rapid7Run.status == "running", Rapid7Run.software_export_id.is_(None))
+        .values(status="failed", finished_at=utcnow(), message="interrupted")
+    )
+
+
+@dataclass(slots=True)
+class _Read:
+    machines: Machines
+    result: Aggregate
+    #: Per site, the CVEs Rapid7 found; None if the export had no detections table.
+    detections: dict[uuid.UUID, list[Detection]] | None
+    detection_rows: int
+
+
+def _read(directory: Path, selections: Sequence[Selection], exposure_groups: dict[str, str]) -> _Read:
     asset_files = table_files(directory, ASSET_PREFIX)
     software_files = table_files(directory, SOFTWARE_PREFIX)
     if not asset_files or not software_files:
         raise RuntimeError(f"export files missing in {directory.name}")
     machines = read_machines(asset_files)
-    return machines, aggregate(machines, read_installations(software_files, machines), selections, exposure_groups)
+    result = aggregate(machines, read_installations(software_files, machines), selections, exposure_groups)
+    vulnerability_files = table_files(directory, VULNERABILITY_PREFIX)
+    if not vulnerability_files:
+        return _Read(machines, result, None, 0)
+    detections = read_detections(vulnerability_files, machines)
+    per_site = {stack.selection.site_id: site_detections(detections, stack) for stack in result.stacks}
+    return _Read(machines, result, per_site, detections.rows)
 
 
 async def import_files(settings: Settings, sessionmaker: async_sessionmaker[AsyncSession], run_id: int) -> None:
@@ -145,11 +187,20 @@ async def import_files(settings: Settings, sessionmaker: async_sessionmaker[Asyn
         async with sessionmaker() as db:
             selections = await load_selections(db)
             exposure_groups = await load_exposure_groups(db)
-        machines, result = await asyncio.to_thread(_read, directory, selections, exposure_groups)
+        read = await asyncio.to_thread(_read, directory, selections, exposure_groups)
+        machines, result = read.machines, read.result
+        if read.detections is None:
+            log.warning("rapid7.no_detections", run_id=run_id, reason="no asset_vulnerability table")
         now = utcnow()
         async with sessionmaker() as db:  # one transaction: all sites and the catalog, or nothing
             await store_catalog(db, machines, result.machines_with_software)
-            records = [await store_stack(db, stack, run_id, now) for stack in result.stacks]
+            records = []
+            for stack in result.stacks:
+                record = await store_stack(db, stack, run_id, now, exposure_groups)
+                # A held site keeps its detections, like its software.
+                if read.detections is not None and record.status == "done":
+                    await store_detections(db, stack.selection.site_id, read.detections[stack.selection.site_id], now)
+                records.append(record)
             await db.execute(
                 update(Rapid7Run)
                 .where(Rapid7Run.id == run_id)
@@ -161,6 +212,7 @@ async def import_files(settings: Settings, sessionmaker: async_sessionmaker[Asyn
             run_id=run_id,
             machines=len(machines),
             installations=result.rows,
+            detections=read.detection_rows,
             sites=len(records),
             held=sum(1 for record in records if record.status == "held"),
         )

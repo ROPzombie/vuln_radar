@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import gzip
 from collections.abc import AsyncIterator, Callable
+from pathlib import Path
 
 import httpx
 import pytest
@@ -143,3 +144,39 @@ async def test_client_errors_are_not_retried() -> None:
         await client.get("https://feeds.example/x", max_bytes=1000)
     assert caught.value.status == 404
     assert len(rec.requests) == 1
+
+
+def files(directory: Path) -> list[Path]:
+    return sorted(directory.iterdir())
+
+
+async def test_download_streams_to_a_file_after_redirects(tmp_path: Path) -> None:
+    rec = Recorder()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "feeds.example":
+            return httpx.Response(302, headers={"Location": "https://cdn.feeds.example/big.zip"})
+        return httpx.Response(200, content=b"z" * 5000, headers={"ETag": '"z1"'})
+
+    download = await make_client(handler, rec).download(
+        "https://feeds.example/big.zip", tmp_path / "staging", max_bytes=10_000, prefix="test-", suffix=".zip"
+    )
+    assert download.path.read_bytes() == b"z" * 5000 and download.size == 5000
+    assert download.path.name.startswith("test-") and download.path.suffix == ".zip"
+    assert (download.url, download.etag) == ("https://cdn.feeds.example/big.zip", '"z1"')
+
+
+async def test_download_over_the_cap_leaves_no_file(tmp_path: Path) -> None:
+    client = make_client(lambda r: httpx.Response(200, content=b"z" * 5000), Recorder())
+    with pytest.raises(FeedTooLarge):
+        await client.download("https://feeds.example/big.zip", tmp_path, max_bytes=1000)
+    assert files(tmp_path) == []
+
+
+async def test_download_retries_without_leftovers(tmp_path: Path) -> None:
+    answers = iter([httpx.Response(503), httpx.Response(200, content=b"ok")])
+    rec = Recorder()
+    download = await make_client(lambda r: next(answers), rec).download(
+        "https://feeds.example/x", tmp_path, max_bytes=100
+    )
+    assert files(tmp_path) == [download.path] and len(rec.sleeps) == 1

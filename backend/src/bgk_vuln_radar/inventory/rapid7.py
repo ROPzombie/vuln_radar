@@ -2,8 +2,9 @@
 
 Stage 1 runs on worker-egress, which has the key and internet access. pyR7ivm
 starts (or reuses) the software export and the vulnerability export, waits for
-both and downloads ``asset_software`` and, of the vulnerability export, only the
-``asset`` table, into the run's folder on the staging volume.
+both and downloads ``asset_software`` and, of the vulnerability export, the
+``asset`` and ``asset_vulnerability`` tables, into the run's folder on the
+staging volume.
 
 Stage 2 runs on the worker without internet access. It reads only the columns it
 needs, never host names, IPs or MACs, and aggregates the machines of each site
@@ -29,6 +30,8 @@ from bgk_vuln_radar.inventory.platforms import exposure_of, platform_name
 
 SOFTWARE_PREFIX = "asset_software"
 ASSET_PREFIX = "asset"
+#: Rapid7's detections (``inventory/detections.py``).
+VULNERABILITY_PREFIX = "asset_vulnerability"
 #: The only columns read. ``hostName``, ``ip``, ``mac``, ``agentId`` and the cloud IDs never are.
 SOFTWARE_COLUMNS = ["assetId", "vendor", "product", "version", "family", "type", "certainty"]
 ASSET_COLUMNS = ["assetId", "osFamily", "osVendor", "osProduct", "osVersion", "osType", "assetGroups"]
@@ -57,7 +60,7 @@ def download(
     timeout: float,
     client: Callable[..., BulkExport] = BulkExport,
 ) -> Downloaded:
-    """Stage 1: export and download the two tables into ``directory``. Blocks; run it in a thread."""
+    """Stage 1: export and download the three tables into ``directory``. Blocks; run it in a thread."""
     with client(api_key, region, vendor="BGK IT", product="bgk-vuln-radar", build=__version__) as bulk:
         # A running export of the same type is reused (Rapid7 allows one at a time).
         software_id = bulk.exports.create_software_export()
@@ -65,7 +68,7 @@ def download(
         bulk.exports.wait(software_id, timeout=timeout)
         bulk.exports.wait(asset_id, timeout=timeout)
         bulk.exports.download(software_id, directory, prefixes=[SOFTWARE_PREFIX])
-        bulk.exports.download(asset_id, directory, prefixes=[ASSET_PREFIX])
+        bulk.exports.download(asset_id, directory, prefixes=[ASSET_PREFIX, VULNERABILITY_PREFIX])
     return Downloaded(software_id, asset_id)
 
 
@@ -152,6 +155,12 @@ class Selection:
     teams: Mapping[uuid.UUID, frozenset[str]]
 
 
+def entry_key(vendor: str, product: str, version: str, platform: str, exposure: str, *, is_os: bool = False) -> str:
+    """What makes a software entry, of any source (``Software.key``)."""
+    parts = (vendor, product, version, platform, exposure, "os" if is_os else "")
+    return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()
+
+
 @dataclass(slots=True)
 class Entry:
     vendor: str
@@ -169,8 +178,7 @@ class Entry:
 
     @property
     def key(self) -> str:
-        parts = (self.vendor, self.product, self.version, self.platform, self.exposure, "os" if self.is_os else "")
-        return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()
+        return entry_key(self.vendor, self.product, self.version, self.platform, self.exposure, is_os=self.is_os)
 
     @property
     def os_type(self) -> str:

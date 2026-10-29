@@ -567,6 +567,40 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "sites"
+        ],
+        "summary": "Delete Site",
+        "description": "Delete a site and everything of it: teams, members, software, findings, Rapid7 asset groups and\ndetections. The audit log keeps its entries. Admins only.",
+        "operationId": "delete_site_api_sites__slug__delete",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/sites/{slug}/people": {
@@ -1468,6 +1502,27 @@
             }
           },
           {
+            "name": "origin",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "rapid7",
+                    "file",
+                    "manual"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Origin"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -1513,6 +1568,57 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "inventory"
+        ],
+        "summary": "Add Software",
+        "description": "Add software by hand, one entry or many (pasted lines); each listed already gets the teams too.",
+        "operationId": "add_software_api_sites__slug__software_post",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SoftwareAddIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SoftwareAddOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/sites/{slug}/software/summary": {
@@ -1541,6 +1647,2096 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SoftwareSummaryOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sites/{slug}/noise": {
+      "get": {
+        "tags": [
+          "inventory"
+        ],
+        "summary": "Get Noise",
+        "description": "The kinds of software Rapid7 reports on the site, with counts, and those its noise filter leaves out.",
+        "operationId": "get_noise_api_sites__slug__noise_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoiseFilterOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "inventory"
+        ],
+        "summary": "Set Noise",
+        "description": "Choose the kinds the site leaves out (its owners); the matching that starts at once takes them out, or\nback in: whoever switched a kind back on knows what comes back (no news, ``Software.changed_at``).",
+        "operationId": "set_noise_api_sites__slug__noise_put",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoiseFilterIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoiseFilterOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sites/{slug}/software/{software_id}": {
+      "put": {
+        "tags": [
+          "inventory"
+        ],
+        "summary": "Change Software",
+        "description": "Change software added by hand: what it is, its teams, the note, the day to confirm it.",
+        "operationId": "change_software_api_sites__slug__software__software_id__put",
+        "parameters": [
+          {
+            "name": "software_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Software Id"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SoftwareChangeIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "inventory"
+        ],
+        "summary": "Remove Software",
+        "description": "Remove software added by hand; its findings resolve with the next matching (\"software removed\").",
+        "operationId": "remove_software_api_sites__slug__software__software_id__delete",
+        "parameters": [
+          {
+            "name": "software_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Software Id"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sites/{slug}/lists": {
+      "get": {
+        "tags": [
+          "inventory"
+        ],
+        "summary": "Software Lists",
+        "description": "The site's lists of software from files; members of teams see their teams' lists.",
+        "operationId": "software_lists_api_sites__slug__lists_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SoftwareListOut"
+                  },
+                  "title": "Response Software Lists Api Sites  Slug  Lists Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "inventory"
+        ],
+        "summary": "Import List",
+        "description": "Import a list of software (rows the browser read from a file): it replaces the list of that name.",
+        "operationId": "import_list_api_sites__slug__lists_post",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SoftwareListIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SoftwareListOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sites/{slug}/lists/{list_id}": {
+      "delete": {
+        "tags": [
+          "inventory"
+        ],
+        "summary": "Remove List",
+        "description": "Remove a list and its software; their findings resolve with the next matching.",
+        "operationId": "remove_list_api_sites__slug__lists__list_id__delete",
+        "parameters": [
+          {
+            "name": "list_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "List Id"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sites/{slug}/findings": {
+      "get": {
+        "tags": [
+          "findings"
+        ],
+        "summary": "List Findings",
+        "description": "The site's findings the caller may see, filtered; most urgent first.",
+        "operationId": "list_findings_api_sites__slug__findings_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "open",
+                "settled",
+                "resolved",
+                "all",
+                "new",
+                "acknowledged",
+                "in_progress",
+                "mitigated",
+                "not_affected",
+                "risk_accepted"
+              ],
+              "type": "string",
+              "default": "open",
+              "title": "Status"
+            }
+          },
+          {
+            "name": "priority",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "P1",
+                    "P2",
+                    "P3",
+                    "P4"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Priority"
+            }
+          },
+          {
+            "name": "confidence",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "confirmed",
+                    "probable",
+                    "possible"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Confidence"
+            }
+          },
+          {
+            "name": "kev",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kev"
+            }
+          },
+          {
+            "name": "team",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Team"
+            }
+          },
+          {
+            "name": "platform",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Platform"
+            }
+          },
+          {
+            "name": "exposure",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "internet-facing",
+                    "dmz",
+                    "internal",
+                    "unknown"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Exposure"
+            }
+          },
+          {
+            "name": "rapid7",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "detected",
+                    "check",
+                    "no_check",
+                    "unknown"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rapid7"
+            }
+          },
+          {
+            "name": "software",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Software"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 300,
+                  "pattern": "^ubuntu:[0-9.]+/(src|kernel):[^\\s/]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "name": "fix",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "available",
+                    "none"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fix"
+            }
+          },
+          {
+            "name": "news_since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "News Since"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FindingPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sites/{slug}/findings/by-software": {
+      "get": {
+        "tags": [
+          "findings"
+        ],
+        "summary": "Findings By Software",
+        "description": "The findings the filters select, by software entry: their counts, and the version that fixes them;\nthe most urgent first, then the most findings.",
+        "operationId": "findings_by_software_api_sites__slug__findings_by_software_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "open",
+                "settled",
+                "resolved",
+                "all",
+                "new",
+                "acknowledged",
+                "in_progress",
+                "mitigated",
+                "not_affected",
+                "risk_accepted"
+              ],
+              "type": "string",
+              "default": "open",
+              "title": "Status"
+            }
+          },
+          {
+            "name": "priority",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "P1",
+                    "P2",
+                    "P3",
+                    "P4"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Priority"
+            }
+          },
+          {
+            "name": "confidence",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "confirmed",
+                    "probable",
+                    "possible"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Confidence"
+            }
+          },
+          {
+            "name": "kev",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kev"
+            }
+          },
+          {
+            "name": "team",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Team"
+            }
+          },
+          {
+            "name": "platform",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Platform"
+            }
+          },
+          {
+            "name": "exposure",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "internet-facing",
+                    "dmz",
+                    "internal",
+                    "unknown"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Exposure"
+            }
+          },
+          {
+            "name": "rapid7",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "detected",
+                    "check",
+                    "no_check",
+                    "unknown"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rapid7"
+            }
+          },
+          {
+            "name": "software",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Software"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 300,
+                  "pattern": "^ubuntu:[0-9.]+/(src|kernel):[^\\s/]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "name": "fix",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "available",
+                    "none"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fix"
+            }
+          },
+          {
+            "name": "news_since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "News Since"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SoftwareGroupPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sites/{slug}/findings/summary": {
+      "get": {
+        "tags": [
+          "findings"
+        ],
+        "summary": "Findings Summary",
+        "description": "Counts of the open findings the caller sees (neither settled by triage nor resolved).",
+        "operationId": "findings_summary_api_sites__slug__findings_summary_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FindingSummaryOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sites/{slug}/findings/export.csv": {
+      "get": {
+        "tags": [
+          "findings"
+        ],
+        "summary": "Export Findings",
+        "description": "The findings the filters select, most urgent first, as CSV for Excel in German: semicolons, decimal\ncommas, UTF-8 with a byte order mark; each with a link to it. At most ``MAX_EXPORT``.",
+        "operationId": "export_findings_api_sites__slug__findings_export_csv_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "open",
+                "settled",
+                "resolved",
+                "all",
+                "new",
+                "acknowledged",
+                "in_progress",
+                "mitigated",
+                "not_affected",
+                "risk_accepted"
+              ],
+              "type": "string",
+              "default": "open",
+              "title": "Status"
+            }
+          },
+          {
+            "name": "priority",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "P1",
+                    "P2",
+                    "P3",
+                    "P4"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Priority"
+            }
+          },
+          {
+            "name": "confidence",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "confirmed",
+                    "probable",
+                    "possible"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Confidence"
+            }
+          },
+          {
+            "name": "kev",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kev"
+            }
+          },
+          {
+            "name": "team",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Team"
+            }
+          },
+          {
+            "name": "platform",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Platform"
+            }
+          },
+          {
+            "name": "exposure",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "internet-facing",
+                    "dmz",
+                    "internal",
+                    "unknown"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Exposure"
+            }
+          },
+          {
+            "name": "rapid7",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "detected",
+                    "check",
+                    "no_check",
+                    "unknown"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rapid7"
+            }
+          },
+          {
+            "name": "software",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Software"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 300,
+                  "pattern": "^ubuntu:[0-9.]+/(src|kernel):[^\\s/]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "name": "fix",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "available",
+                    "none"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fix"
+            }
+          },
+          {
+            "name": "news_since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "News Since"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The findings as CSV",
+            "content": {
+              "text/csv": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sites/{slug}/radar": {
+      "get": {
+        "tags": [
+          "findings"
+        ],
+        "summary": "Radar",
+        "description": "The news of the last ``hours``, the digest's view live: findings new, back again, raised to P1 or P2, or\nopen again after an accepted risk ran out, by software entry, the most urgent first. What triage settled\nis left out: it is no news to anyone.",
+        "operationId": "radar_api_sites__slug__radar_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          },
+          {
+            "name": "hours",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 24,
+              "title": "Hours"
+            }
+          },
+          {
+            "name": "team",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Team"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RadarOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sites/{slug}/findings/{finding_id}": {
+      "get": {
+        "tags": [
+          "findings"
+        ],
+        "summary": "Get Finding",
+        "description": "One finding with the statements that decided it.",
+        "operationId": "get_finding_api_sites__slug__findings__finding_id__get",
+        "parameters": [
+          {
+            "name": "finding_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Finding Id"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FindingDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sites/{slug}/findings/triage": {
+      "post": {
+        "tags": [
+          "findings"
+        ],
+        "summary": "Triage Findings",
+        "description": "Give findings a status (``triage.py``): those named, or all open ones of a software entry. Analysts for\ntheir teams' software, the site's analysts and owners for all of it; only the site's owners accept a risk.",
+        "operationId": "triage_findings_api_sites__slug__findings_triage_post",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TriageIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriageOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/vulnerabilities/{vuln_id}/findings": {
+      "get": {
+        "tags": [
+          "findings"
+        ],
+        "summary": "Vulnerability Findings",
+        "description": "Does it affect us? The caller's findings of this vulnerability (a CVE, or its EUVD ID), in every site they\nmay see.",
+        "operationId": "vulnerability_findings_api_vulnerabilities__vuln_id__findings_get",
+        "parameters": [
+          {
+            "name": "vuln_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{2,63}$",
+              "title": "Vuln Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SiteFindingOut"
+                  },
+                  "title": "Response Vulnerability Findings Api Vulnerabilities  Vuln Id  Findings Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sites/{slug}/identity/unmapped": {
+      "get": {
+        "tags": [
+          "identity"
+        ],
+        "summary": "List Unmapped",
+        "description": "Software names that name no known product, most installations first.",
+        "operationId": "list_unmapped_api_sites__slug__identity_unmapped_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnmappedPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sites/{slug}/identity/gaps": {
+      "get": {
+        "tags": [
+          "identity"
+        ],
+        "summary": "List Gaps",
+        "description": "Products whose CVEs InsightVM finds on the site's machines while no software of the site maps to them.",
+        "operationId": "list_gaps_api_sites__slug__identity_gaps_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GapOut"
+                  },
+                  "title": "Response List Gaps Api Sites  Slug  Identity Gaps Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sites/{slug}/identity/rules": {
+      "get": {
+        "tags": [
+          "identity"
+        ],
+        "summary": "List Rules",
+        "description": "The site's mapping rules; team members see those for their teams' software.",
+        "operationId": "list_rules_api_sites__slug__identity_rules_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RuleOut"
+                  },
+                  "title": "Response List Rules Api Sites  Slug  Identity Rules Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "identity"
+        ],
+        "summary": "Create Rule",
+        "description": "Decide about a software name: it is these products, or it is to be ignored. Replaces an earlier rule.",
+        "operationId": "create_rule_api_sites__slug__identity_rules_post",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sites/{slug}/identity/rules/{rule_id}": {
+      "delete": {
+        "tags": [
+          "identity"
+        ],
+        "summary": "Delete Rule",
+        "operationId": "delete_rule_api_sites__slug__identity_rules__rule_id__delete",
+        "parameters": [
+          {
+            "name": "rule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Rule Id"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/identity/products": {
+      "get": {
+        "tags": [
+          "identity"
+        ],
+        "summary": "Search Products",
+        "description": "Products the vulnerability data names (vendor or product containing ``q``), most CVEs first.",
+        "operationId": "search_products_api_identity_products_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 100,
+              "title": "Q"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProductOut"
+                  },
+                  "title": "Response Search Products Api Identity Products Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/mail": {
+      "get": {
+        "tags": [
+          "mail"
+        ],
+        "summary": "My Mail",
+        "description": "The caller's mail: their address, and their choice for each site and team they may see.",
+        "operationId": "my_mail_api_me_mail_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailSettingsOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "mail"
+        ],
+        "summary": "Choose Mail",
+        "description": "Switch the digest and the P1 mails of a site or team on or off for the caller.",
+        "operationId": "choose_mail_api_me_mail_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailSettingsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/mail/language": {
+      "put": {
+        "tags": [
+          "mail"
+        ],
+        "summary": "Choose Mail Language",
+        "description": "The language of the caller's mails: English or German.",
+        "operationId": "choose_mail_language_api_me_mail_language_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailLanguageChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailSettingsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sites/{slug}/mail/preview": {
+      "get": {
+        "tags": [
+          "mail"
+        ],
+        "summary": "Preview Digest",
+        "description": "The digest of the site, or of one of its teams, as it would go out now (in the caller's language).",
+        "operationId": "preview_digest_api_sites__slug__mail_preview_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          },
+          {
+            "name": "team",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Team"
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "en",
+                    "de"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Language"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailPreviewOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sites/{slug}/mail/log": {
+      "get": {
+        "tags": [
+          "mail"
+        ],
+        "summary": "Mail Log",
+        "description": "The latest digests and P1 mails of the site and its teams, with how sending went (owners).",
+        "operationId": "mail_log_api_sites__slug__mail_log_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MailLogOut"
+                  },
+                  "title": "Response Mail Log Api Sites  Slug  Mail Log Get"
                 }
               }
             }
@@ -1811,7 +4007,7 @@
           "sources"
         ],
         "summary": "Request Run",
-        "description": "Queue a run now instead of waiting for the schedule.",
+        "description": "Queue a run now instead of waiting for the schedule; a waiting retry is moved to now.",
         "operationId": "request_run_api_sources__name__run_post",
         "parameters": [
           {
@@ -2002,6 +4198,94 @@
         }
       }
     },
+    "/api/vulnerabilities/{vuln_id}": {
+      "get": {
+        "tags": [
+          "vulnerabilities"
+        ],
+        "summary": "Get Vulnerability",
+        "description": "One vulnerability by ID (``CVE-2024-3400``, or its EUVD ID), merged from every feed.",
+        "operationId": "get_vulnerability_api_vulnerabilities__vuln_id__get",
+        "parameters": [
+          {
+            "name": "vuln_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{2,63}$",
+              "title": "Vuln Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VulnerabilityOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/advisories/{advisory_id}": {
+      "get": {
+        "tags": [
+          "vulnerabilities"
+        ],
+        "summary": "Get Advisory",
+        "description": "A BSI WID advisory by ID, with its CVEs and the caller's open findings of each.",
+        "operationId": "get_advisory_api_advisories__advisory_id__get",
+        "parameters": [
+          {
+            "name": "advisory_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{2,63}$",
+              "title": "Advisory Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdvisoryOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/audit": {
       "get": {
         "tags": [
@@ -2115,6 +4399,361 @@
   },
   "components": {
     "schemas": {
+      "AddedSoftwareIn": {
+        "properties": {
+          "vendor": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Vendor"
+          },
+          "product": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Product"
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Version",
+            "default": ""
+          },
+          "platform": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Platform",
+            "default": ""
+          },
+          "exposure": {
+            "type": "string",
+            "enum": [
+              "internet-facing",
+              "dmz",
+              "internal",
+              "unknown"
+            ],
+            "title": "Exposure",
+            "default": "unknown"
+          },
+          "installations": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 1.0,
+            "title": "Installations",
+            "default": 1
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Notes",
+            "default": ""
+          },
+          "review_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review By"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "vendor",
+          "product"
+        ],
+        "title": "AddedSoftwareIn",
+        "description": "Software Rapid7 does not see, added by hand: an appliance, a service."
+      },
+      "AdvisoryCveOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "cvss_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cvss Score"
+          },
+          "cvss_severity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cvss Severity"
+          },
+          "kev": {
+            "type": "boolean",
+            "title": "Kev"
+          },
+          "open_findings": {
+            "type": "integer",
+            "title": "Open Findings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "cvss_score",
+          "cvss_severity",
+          "kev",
+          "open_findings"
+        ],
+        "title": "AdvisoryCveOut",
+        "description": "A CVE an advisory names, with the caller's open findings of it (\"does it affect us?\")."
+      },
+      "AdvisoryOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity"
+          },
+          "published": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published"
+          },
+          "updated": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated"
+          },
+          "link": {
+            "type": "string",
+            "title": "Link"
+          },
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/AdvisoryProductOut"
+            },
+            "type": "array",
+            "title": "Products"
+          },
+          "cves": {
+            "items": {
+              "$ref": "#/components/schemas/AdvisoryCveOut"
+            },
+            "type": "array",
+            "title": "Cves"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "source",
+          "title",
+          "summary",
+          "severity",
+          "published",
+          "updated",
+          "link",
+          "products",
+          "cves"
+        ],
+        "title": "AdvisoryOut",
+        "description": "A BSI WID advisory (``WID-SEC-W-2026-1437``): what BSI wrote, its CVEs and products, and its page."
+      },
+      "AdvisoryProductOut": {
+        "properties": {
+          "vendor": {
+            "type": "string",
+            "title": "Vendor"
+          },
+          "product": {
+            "type": "string",
+            "title": "Product"
+          }
+        },
+        "type": "object",
+        "required": [
+          "vendor",
+          "product"
+        ],
+        "title": "AdvisoryProductOut",
+        "description": "A product an advisory names with a version range."
+      },
+      "AffectedOut": {
+        "properties": {
+          "origin": {
+            "type": "string",
+            "title": "Origin"
+          },
+          "key_type": {
+            "type": "string",
+            "title": "Key Type"
+          },
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "vendor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vendor"
+          },
+          "product": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product"
+          },
+          "package_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Package Name"
+          },
+          "collection_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection Url"
+          },
+          "platforms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Platforms"
+          },
+          "default_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Status"
+          },
+          "ranges": {
+            "items": {
+              "$ref": "#/components/schemas/VersionInterval"
+            },
+            "type": "array",
+            "title": "Ranges"
+          },
+          "quality": {
+            "type": "string",
+            "title": "Quality"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "origin",
+          "key_type",
+          "key",
+          "vendor",
+          "product",
+          "package_name",
+          "collection_url",
+          "platforms",
+          "default_status",
+          "ranges",
+          "quality",
+          "note"
+        ],
+        "title": "AffectedOut"
+      },
       "AuditEntryOut": {
         "properties": {
           "id": {
@@ -2256,6 +4895,342 @@
         ],
         "title": "CountOut"
       },
+      "CvssOut": {
+        "properties": {
+          "score": {
+            "type": "number",
+            "title": "Score"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "vector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vector"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          }
+        },
+        "type": "object",
+        "required": [
+          "score",
+          "version",
+          "vector",
+          "severity",
+          "provider"
+        ],
+        "title": "CvssOut"
+      },
+      "EpssOut": {
+        "properties": {
+          "score": {
+            "type": "number",
+            "title": "Score"
+          },
+          "percentile": {
+            "type": "number",
+            "title": "Percentile"
+          },
+          "scored_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scored On"
+          },
+          "previous_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Score"
+          },
+          "previous_scored_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Scored On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "score",
+          "percentile",
+          "scored_on",
+          "previous_score",
+          "previous_scored_on"
+        ],
+        "title": "EpssOut"
+      },
+      "EuvdOut": {
+        "properties": {
+          "euvd_id": {
+            "type": "string",
+            "title": "Euvd Id"
+          },
+          "exploited_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exploited Since"
+          }
+        },
+        "type": "object",
+        "required": [
+          "euvd_id",
+          "exploited_since"
+        ],
+        "title": "EuvdOut",
+        "description": "The CVE in ENISA's EU Vulnerability Database."
+      },
+      "EvidenceOut": {
+        "properties": {
+          "feed": {
+            "type": "string",
+            "title": "Feed"
+          },
+          "feed_title": {
+            "type": "string",
+            "title": "Feed Title"
+          },
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "affected",
+              "not_affected",
+              "unknown"
+            ],
+            "title": "Verdict"
+          },
+          "installed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installed"
+          },
+          "fixed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fixed"
+          },
+          "interval": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval"
+          },
+          "advisory": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Advisory"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "via": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "rule",
+                  "alias",
+                  "base"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Via"
+          }
+        },
+        "type": "object",
+        "required": [
+          "feed",
+          "feed_title",
+          "key",
+          "verdict"
+        ],
+        "title": "EvidenceOut",
+        "description": "One statement that decided the finding."
+      },
+      "ExploitOut": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "metasploit",
+              "exploitdb",
+              "nuclei"
+            ],
+            "title": "Source"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "rank": {
+            "type": "string",
+            "title": "Rank"
+          },
+          "skill_level": {
+            "type": "string",
+            "title": "Skill Level"
+          },
+          "module_type": {
+            "type": "string",
+            "title": "Module Type",
+            "default": ""
+          },
+          "check": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check"
+          },
+          "severity": {
+            "type": "string",
+            "title": "Severity",
+            "default": ""
+          },
+          "exploit_type": {
+            "type": "string",
+            "title": "Exploit Type",
+            "default": ""
+          },
+          "verified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "id",
+          "name",
+          "rank",
+          "skill_level"
+        ],
+        "title": "ExploitOut",
+        "description": "A public exploit: a Metasploit module (from Rapid7's content or the framework's metadata), an\nExploit-DB entry (from Rapid7's content or Exploit-DB's own list), or a Nuclei template (ProjectDiscovery's)."
+      },
       "ExposureUpdate": {
         "properties": {
           "group": {
@@ -2288,6 +5263,815 @@
           "exposure"
         ],
         "title": "ExposureUpdate"
+      },
+      "FindingDetailOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "vuln_id": {
+            "type": "string",
+            "title": "Vuln Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "cvss_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cvss Score"
+          },
+          "cvss_severity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cvss Severity"
+          },
+          "epss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Epss"
+          },
+          "kev": {
+            "type": "boolean",
+            "title": "Kev"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "P1",
+              "P2",
+              "P3",
+              "P4"
+            ],
+            "title": "Priority"
+          },
+          "priority_reason": {
+            "type": "string",
+            "title": "Priority Reason"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "affected",
+              "unknown"
+            ],
+            "title": "Verdict"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "confirmed",
+              "probable",
+              "possible"
+            ],
+            "title": "Confidence"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "new",
+              "acknowledged",
+              "in_progress",
+              "mitigated",
+              "not_affected",
+              "risk_accepted",
+              "resolved"
+            ],
+            "title": "Status"
+          },
+          "status_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Reason"
+          },
+          "triaged_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triaged By"
+          },
+          "triaged_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triaged At"
+          },
+          "review_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review By"
+          },
+          "is_baseline": {
+            "type": "boolean",
+            "title": "Is Baseline"
+          },
+          "first_seen": {
+            "type": "string",
+            "format": "date-time",
+            "title": "First Seen"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "fixed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fixed"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "confirmed_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "rapid7"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed By"
+          },
+          "rapid7": {
+            "$ref": "#/components/schemas/Rapid7CoverageOut"
+          },
+          "software": {
+            "$ref": "#/components/schemas/FindingSoftwareOut"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "attack_vector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attack Vector"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceOut"
+            },
+            "type": "array",
+            "title": "Evidence"
+          },
+          "rapid7_content": {
+            "$ref": "#/components/schemas/Rapid7ContentOut"
+          },
+          "euvd": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EuvdOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "msrc": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MsrcOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "may_triage": {
+            "type": "boolean",
+            "title": "May Triage"
+          },
+          "may_accept_risk": {
+            "type": "boolean",
+            "title": "May Accept Risk"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "vuln_id",
+          "title",
+          "cvss_score",
+          "cvss_severity",
+          "epss",
+          "kev",
+          "priority",
+          "priority_reason",
+          "verdict",
+          "confidence",
+          "status",
+          "status_reason",
+          "triaged_by",
+          "triaged_at",
+          "review_by",
+          "is_baseline",
+          "first_seen",
+          "resolved_at",
+          "fixed",
+          "source",
+          "note",
+          "confirmed_by",
+          "rapid7",
+          "software",
+          "description",
+          "published_at",
+          "attack_vector",
+          "evidence",
+          "rapid7_content",
+          "euvd",
+          "may_triage",
+          "may_accept_risk"
+        ],
+        "title": "FindingDetailOut"
+      },
+      "FindingOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "vuln_id": {
+            "type": "string",
+            "title": "Vuln Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "cvss_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cvss Score"
+          },
+          "cvss_severity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cvss Severity"
+          },
+          "epss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Epss"
+          },
+          "kev": {
+            "type": "boolean",
+            "title": "Kev"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "P1",
+              "P2",
+              "P3",
+              "P4"
+            ],
+            "title": "Priority"
+          },
+          "priority_reason": {
+            "type": "string",
+            "title": "Priority Reason"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "affected",
+              "unknown"
+            ],
+            "title": "Verdict"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "confirmed",
+              "probable",
+              "possible"
+            ],
+            "title": "Confidence"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "new",
+              "acknowledged",
+              "in_progress",
+              "mitigated",
+              "not_affected",
+              "risk_accepted",
+              "resolved"
+            ],
+            "title": "Status"
+          },
+          "status_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Reason"
+          },
+          "triaged_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triaged By"
+          },
+          "triaged_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triaged At"
+          },
+          "review_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review By"
+          },
+          "is_baseline": {
+            "type": "boolean",
+            "title": "Is Baseline"
+          },
+          "first_seen": {
+            "type": "string",
+            "format": "date-time",
+            "title": "First Seen"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "fixed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fixed"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "confirmed_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "rapid7"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed By"
+          },
+          "rapid7": {
+            "$ref": "#/components/schemas/Rapid7CoverageOut"
+          },
+          "software": {
+            "$ref": "#/components/schemas/FindingSoftwareOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "vuln_id",
+          "title",
+          "cvss_score",
+          "cvss_severity",
+          "epss",
+          "kev",
+          "priority",
+          "priority_reason",
+          "verdict",
+          "confidence",
+          "status",
+          "status_reason",
+          "triaged_by",
+          "triaged_at",
+          "review_by",
+          "is_baseline",
+          "first_seen",
+          "resolved_at",
+          "fixed",
+          "source",
+          "note",
+          "confirmed_by",
+          "rapid7",
+          "software"
+        ],
+        "title": "FindingOut"
+      },
+      "FindingPage": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FindingOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "items"
+        ],
+        "title": "FindingPage"
+      },
+      "FindingSoftwareOut": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "vendor": {
+            "type": "string",
+            "title": "Vendor"
+          },
+          "product": {
+            "type": "string",
+            "title": "Product"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "platform": {
+            "type": "string",
+            "title": "Platform"
+          },
+          "exposure": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "internet-facing",
+                  "dmz",
+                  "internal",
+                  "unknown"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exposure"
+          },
+          "installations": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installations"
+          },
+          "teams": {
+            "items": {
+              "$ref": "#/components/schemas/SoftwareTeamOut"
+            },
+            "type": "array",
+            "title": "Teams"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "vendor",
+          "product",
+          "version",
+          "platform",
+          "exposure",
+          "installations",
+          "teams"
+        ],
+        "title": "FindingSoftwareOut"
+      },
+      "FindingSummaryOut": {
+        "properties": {
+          "open": {
+            "type": "integer",
+            "title": "Open"
+          },
+          "p1": {
+            "type": "integer",
+            "title": "P1"
+          },
+          "p2": {
+            "type": "integer",
+            "title": "P2"
+          },
+          "p3": {
+            "type": "integer",
+            "title": "P3"
+          },
+          "p4": {
+            "type": "integer",
+            "title": "P4"
+          },
+          "kev": {
+            "type": "integer",
+            "title": "Kev"
+          },
+          "confirmed": {
+            "type": "integer",
+            "title": "Confirmed"
+          },
+          "probable": {
+            "type": "integer",
+            "title": "Probable"
+          },
+          "detected": {
+            "type": "integer",
+            "title": "Detected"
+          },
+          "no_check": {
+            "type": "integer",
+            "title": "No Check"
+          },
+          "rapid7_loaded": {
+            "type": "boolean",
+            "title": "Rapid7 Loaded"
+          },
+          "matched_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matched At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "open",
+          "p1",
+          "p2",
+          "p3",
+          "p4",
+          "kev",
+          "confirmed",
+          "probable",
+          "detected",
+          "no_check",
+          "rapid7_loaded",
+          "matched_at"
+        ],
+        "title": "FindingSummaryOut",
+        "description": "What the caller sees of the site's open findings."
+      },
+      "GapOut": {
+        "properties": {
+          "vendor": {
+            "type": "string",
+            "title": "Vendor"
+          },
+          "product": {
+            "type": "string",
+            "title": "Product"
+          },
+          "shown_vendor": {
+            "type": "string",
+            "title": "Shown Vendor"
+          },
+          "shown_product": {
+            "type": "string",
+            "title": "Shown Product"
+          },
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Keys"
+          },
+          "cves": {
+            "type": "integer",
+            "title": "Cves"
+          },
+          "machines": {
+            "type": "integer",
+            "title": "Machines"
+          },
+          "examples": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Examples"
+          }
+        },
+        "type": "object",
+        "required": [
+          "vendor",
+          "product",
+          "shown_vendor",
+          "shown_product",
+          "keys",
+          "cves",
+          "machines",
+          "examples"
+        ],
+        "title": "GapOut",
+        "description": "A product whose CVEs InsightVM finds on the site's machines, with no software of the site mapped to it."
       },
       "GroupCountOut": {
         "properties": {
@@ -2398,6 +6182,17 @@
               }
             ],
             "title": "Message"
+          },
+          "imported_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imported By"
           }
         },
         "type": "object",
@@ -2485,6 +6280,131 @@
         ],
         "title": "IngestRunOut"
       },
+      "KevOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "date_added": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Added"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "known_ransomware": {
+            "type": "boolean",
+            "title": "Known Ransomware"
+          },
+          "required_action": {
+            "type": "string",
+            "title": "Required Action"
+          },
+          "notes": {
+            "type": "string",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "date_added",
+          "due_date",
+          "known_ransomware",
+          "required_action",
+          "notes"
+        ],
+        "title": "KevOut"
+      },
+      "ListRowIn": {
+        "properties": {
+          "vendor": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Vendor"
+          },
+          "product": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Product"
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Version",
+            "default": ""
+          },
+          "platform": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Platform",
+            "default": ""
+          },
+          "exposure": {
+            "type": "string",
+            "enum": [
+              "internet-facing",
+              "dmz",
+              "internal",
+              "unknown"
+            ],
+            "title": "Exposure",
+            "default": "unknown"
+          },
+          "installations": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 1.0,
+            "title": "Installations",
+            "default": 1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "vendor",
+          "product"
+        ],
+        "title": "ListRowIn"
+      },
+      "ListTeamOut": {
+        "properties": {
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "slug",
+          "name"
+        ],
+        "title": "ListTeamOut"
+      },
       "LocalLoginRequest": {
         "properties": {
           "username": {
@@ -2515,6 +6435,295 @@
           "totp"
         ],
         "title": "LocalLoginRequest"
+      },
+      "MailChoice": {
+        "properties": {
+          "site": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{1,39}$",
+            "title": "Site"
+          },
+          "team": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9-]{1,39}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team"
+          },
+          "digest": {
+            "type": "boolean",
+            "title": "Digest"
+          },
+          "alerts": {
+            "type": "boolean",
+            "title": "Alerts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "site",
+          "digest",
+          "alerts"
+        ],
+        "title": "MailChoice"
+      },
+      "MailLanguageChoice": {
+        "properties": {
+          "language": {
+            "type": "string",
+            "enum": [
+              "en",
+              "de"
+            ],
+            "title": "Language"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "language"
+        ],
+        "title": "MailLanguageChoice"
+      },
+      "MailLogOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "team": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "period_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period From"
+          },
+          "period_to": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Period To"
+          },
+          "recipients": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Recipients"
+          },
+          "refused": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Refused"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Counts"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "team",
+          "kind",
+          "period_from",
+          "period_to",
+          "recipients",
+          "refused",
+          "counts",
+          "status",
+          "error",
+          "created_at"
+        ],
+        "title": "MailLogOut"
+      },
+      "MailPreviewOut": {
+        "properties": {
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "news": {
+            "type": "integer",
+            "title": "News"
+          },
+          "period_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period From"
+          },
+          "period_to": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Period To"
+          }
+        },
+        "type": "object",
+        "required": [
+          "subject",
+          "text",
+          "news",
+          "period_from",
+          "period_to"
+        ],
+        "title": "MailPreviewOut",
+        "description": "The digest as it would go out now."
+      },
+      "MailScopeOut": {
+        "properties": {
+          "site": {
+            "type": "string",
+            "title": "Site"
+          },
+          "site_name": {
+            "type": "string",
+            "title": "Site Name"
+          },
+          "team": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team"
+          },
+          "team_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Name"
+          },
+          "digest": {
+            "type": "boolean",
+            "title": "Digest"
+          },
+          "alerts": {
+            "type": "boolean",
+            "title": "Alerts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "site",
+          "site_name",
+          "team",
+          "team_name",
+          "digest",
+          "alerts"
+        ],
+        "title": "MailScopeOut",
+        "description": "A site, or one of its teams, and whether the caller wants its mails."
+      },
+      "MailSettingsOut": {
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "relay": {
+            "type": "boolean",
+            "title": "Relay"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "en",
+              "de"
+            ],
+            "title": "Language"
+          },
+          "scopes": {
+            "items": {
+              "$ref": "#/components/schemas/MailScopeOut"
+            },
+            "type": "array",
+            "title": "Scopes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "relay",
+          "language",
+          "scopes"
+        ],
+        "title": "MailSettingsOut"
       },
       "MemberOut": {
         "properties": {
@@ -2609,6 +6818,179 @@
           "role"
         ],
         "title": "MemberUpdate"
+      },
+      "MetricOut": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity"
+          },
+          "vector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vector"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "version",
+          "score",
+          "severity",
+          "vector"
+        ],
+        "title": "MetricOut"
+      },
+      "MsrcOut": {
+        "properties": {
+          "exploited": {
+            "type": "boolean",
+            "title": "Exploited"
+          },
+          "publicly_disclosed": {
+            "type": "boolean",
+            "title": "Publicly Disclosed"
+          },
+          "exploitability": {
+            "type": "string",
+            "title": "Exploitability"
+          },
+          "month": {
+            "type": "string",
+            "title": "Month"
+          }
+        },
+        "type": "object",
+        "required": [
+          "exploited",
+          "publicly_disclosed",
+          "exploitability",
+          "month"
+        ],
+        "title": "MsrcOut",
+        "description": "Microsoft's exploit status of one of its CVEs (the Security Update Guide)."
+      },
+      "NoiseFilterIn": {
+        "properties": {
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/NoiseKind"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Kinds"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kinds"
+        ],
+        "title": "NoiseFilterIn"
+      },
+      "NoiseFilterOut": {
+        "properties": {
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/NoiseKindOut"
+            },
+            "type": "array",
+            "title": "Kinds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kinds"
+        ],
+        "title": "NoiseFilterOut"
+      },
+      "NoiseKind": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 100,
+            "title": "Type",
+            "default": ""
+          },
+          "family": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Family",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "NoiseKind",
+        "description": "A kind of software by Rapid7's type, and family where that narrows the type (empty: any); software\nRapid7 gives no type by its family alone."
+      },
+      "NoiseKindOut": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "family": {
+            "type": "string",
+            "title": "Family"
+          },
+          "entries": {
+            "type": "integer",
+            "title": "Entries"
+          },
+          "with_findings": {
+            "type": "integer",
+            "title": "With Findings"
+          },
+          "findings": {
+            "type": "integer",
+            "title": "Findings"
+          },
+          "in_filter": {
+            "type": "boolean",
+            "title": "In Filter"
+          },
+          "filtered": {
+            "type": "boolean",
+            "title": "Filtered"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "family",
+          "entries",
+          "with_findings",
+          "findings",
+          "in_filter",
+          "filtered"
+        ],
+        "title": "NoiseKindOut"
       },
       "OverlapOut": {
         "properties": {
@@ -2781,6 +7163,575 @@
         ],
         "title": "PreviewRequest"
       },
+      "ProductOut": {
+        "properties": {
+          "vendor": {
+            "type": "string",
+            "title": "Vendor"
+          },
+          "product": {
+            "type": "string",
+            "title": "Product"
+          },
+          "shown_vendor": {
+            "type": "string",
+            "title": "Shown Vendor"
+          },
+          "shown_product": {
+            "type": "string",
+            "title": "Shown Product"
+          },
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Keys"
+          },
+          "cves": {
+            "type": "integer",
+            "title": "Cves"
+          }
+        },
+        "type": "object",
+        "required": [
+          "vendor",
+          "product",
+          "shown_vendor",
+          "shown_product",
+          "keys",
+          "cves"
+        ],
+        "title": "ProductOut",
+        "description": "A product the vulnerability data names, for the product picker."
+      },
+      "RadarEntryOut": {
+        "properties": {
+          "software": {
+            "$ref": "#/components/schemas/FindingSoftwareOut"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "packages": {
+            "type": "integer",
+            "title": "Packages",
+            "default": 1
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "P1",
+              "P2",
+              "P3",
+              "P4"
+            ],
+            "title": "Priority"
+          },
+          "p1": {
+            "type": "integer",
+            "title": "P1"
+          },
+          "p2": {
+            "type": "integer",
+            "title": "P2"
+          },
+          "p3": {
+            "type": "integer",
+            "title": "P3"
+          },
+          "p4": {
+            "type": "integer",
+            "title": "P4"
+          },
+          "update_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Update To"
+          },
+          "advisories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Advisories"
+          },
+          "no_fix": {
+            "type": "boolean",
+            "title": "No Fix"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/RadarFindingOut"
+            },
+            "type": "array",
+            "title": "Findings"
+          },
+          "more": {
+            "type": "integer",
+            "title": "More"
+          }
+        },
+        "type": "object",
+        "required": [
+          "software",
+          "priority",
+          "p1",
+          "p2",
+          "p3",
+          "p4",
+          "update_to",
+          "advisories",
+          "no_fix",
+          "findings",
+          "more"
+        ],
+        "title": "RadarEntryOut",
+        "description": "A software entry with news: its findings, the most urgent first. The binary packages of one Ubuntu\nsource package are one entry, with one finding per vulnerability (its most urgent)."
+      },
+      "RadarFindingOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "vuln_id": {
+            "type": "string",
+            "title": "Vuln Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "P1",
+              "P2",
+              "P3",
+              "P4"
+            ],
+            "title": "Priority"
+          },
+          "priority_reason": {
+            "type": "string",
+            "title": "Priority Reason"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "new",
+              "reopened",
+              "raised",
+              "review",
+              "fix",
+              "detected"
+            ],
+            "title": "Kind"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "P1",
+                  "P2",
+                  "P3",
+                  "P4"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "kev": {
+            "type": "boolean",
+            "title": "Kev"
+          },
+          "exploit": {
+            "type": "boolean",
+            "title": "Exploit"
+          },
+          "exposed": {
+            "type": "boolean",
+            "title": "Exposed"
+          },
+          "no_fix": {
+            "type": "boolean",
+            "title": "No Fix"
+          },
+          "rapid7": {
+            "type": "string",
+            "enum": [
+              "detected",
+              "check",
+              "no_check",
+              "unknown"
+            ],
+            "title": "Rapid7"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "vuln_id",
+          "title",
+          "priority",
+          "priority_reason",
+          "kind",
+          "previous",
+          "at",
+          "kev",
+          "exploit",
+          "exposed",
+          "no_fix",
+          "rapid7"
+        ],
+        "title": "RadarFindingOut",
+        "description": "A finding with news in the radar's window: what changed, and when."
+      },
+      "RadarOut": {
+        "properties": {
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Since"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Until"
+          },
+          "p1": {
+            "type": "integer",
+            "title": "P1"
+          },
+          "p2": {
+            "type": "integer",
+            "title": "P2"
+          },
+          "p3": {
+            "type": "integer",
+            "title": "P3"
+          },
+          "p4": {
+            "type": "integer",
+            "title": "P4"
+          },
+          "kev": {
+            "type": "integer",
+            "title": "Kev"
+          },
+          "exploit": {
+            "type": "integer",
+            "title": "Exploit"
+          },
+          "no_check": {
+            "type": "integer",
+            "title": "No Check"
+          },
+          "fix": {
+            "type": "integer",
+            "title": "Fix"
+          },
+          "detected": {
+            "type": "integer",
+            "title": "Detected"
+          },
+          "no_fix": {
+            "type": "integer",
+            "title": "No Fix"
+          },
+          "exposed": {
+            "type": "integer",
+            "title": "Exposed"
+          },
+          "rapid7_loaded": {
+            "type": "boolean",
+            "title": "Rapid7 Loaded"
+          },
+          "resolved": {
+            "type": "integer",
+            "title": "Resolved"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/RadarEntryOut"
+            },
+            "type": "array",
+            "title": "Entries"
+          },
+          "more": {
+            "type": "integer",
+            "title": "More"
+          },
+          "teams": {
+            "items": {
+              "$ref": "#/components/schemas/RadarTeamOut"
+            },
+            "type": "array",
+            "title": "Teams"
+          }
+        },
+        "type": "object",
+        "required": [
+          "since",
+          "until",
+          "p1",
+          "p2",
+          "p3",
+          "p4",
+          "kev",
+          "exploit",
+          "no_check",
+          "fix",
+          "detected",
+          "no_fix",
+          "exposed",
+          "rapid7_loaded",
+          "resolved",
+          "entries",
+          "more",
+          "teams"
+        ],
+        "title": "RadarOut",
+        "description": "The news of a window: findings new, back again, raised, or open again; by software entry."
+      },
+      "RadarTeamOut": {
+        "properties": {
+          "slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "p1": {
+            "type": "integer",
+            "title": "P1"
+          },
+          "p2": {
+            "type": "integer",
+            "title": "P2"
+          },
+          "p3": {
+            "type": "integer",
+            "title": "P3"
+          },
+          "p4": {
+            "type": "integer",
+            "title": "P4"
+          }
+        },
+        "type": "object",
+        "required": [
+          "slug",
+          "name",
+          "p1",
+          "p2",
+          "p3",
+          "p4"
+        ],
+        "title": "RadarTeamOut",
+        "description": "A team's share of the news: findings of the software it owns (one of several teams' counts for each)."
+      },
+      "Rapid7CheckOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "severity": {
+            "type": "string",
+            "title": "Severity"
+          },
+          "added": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Added"
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Categories"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "severity",
+          "added",
+          "categories"
+        ],
+        "title": "Rapid7CheckOut",
+        "description": "An InsightVM vulnerability definition that names the CVE: what its checks detect."
+      },
+      "Rapid7ContentOut": {
+        "properties": {
+          "check_added": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Added"
+          },
+          "checks_total": {
+            "type": "integer",
+            "title": "Checks Total"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/Rapid7CheckOut"
+            },
+            "type": "array",
+            "title": "Checks"
+          },
+          "exploits": {
+            "items": {
+              "$ref": "#/components/schemas/ExploitOut"
+            },
+            "type": "array",
+            "title": "Exploits"
+          },
+          "posts": {
+            "items": {
+              "$ref": "#/components/schemas/Rapid7PostOut"
+            },
+            "type": "array",
+            "title": "Posts"
+          },
+          "loaded": {
+            "type": "boolean",
+            "title": "Loaded"
+          }
+        },
+        "type": "object",
+        "required": [
+          "check_added",
+          "checks_total",
+          "checks",
+          "exploits",
+          "posts",
+          "loaded"
+        ],
+        "title": "Rapid7ContentOut",
+        "description": "What Rapid7 knows of the vulnerability: InsightVM's checks, public exploits, Rapid7's posts\n(global data, the same for every site)."
+      },
+      "Rapid7CoverageOut": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "detected",
+              "check",
+              "no_check",
+              "unknown"
+            ],
+            "title": "State"
+          },
+          "check_added": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Added"
+          },
+          "machines": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Machines"
+          },
+          "first_found": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Found"
+          },
+          "exploits": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Exploits"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "check_added",
+          "machines",
+          "first_found",
+          "exploits"
+        ],
+        "title": "Rapid7CoverageOut",
+        "description": "What Rapid7 knows of the finding's vulnerability (docs/PLAN.md, section 5)."
+      },
       "Rapid7GroupOut": {
         "properties": {
           "name": {
@@ -2828,6 +7779,47 @@
           "sites"
         ],
         "title": "Rapid7GroupOut"
+      },
+      "Rapid7PostOut": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "link": {
+            "type": "string",
+            "title": "Link"
+          },
+          "published": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "etr",
+              "disclosure"
+            ],
+            "title": "Kind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "link",
+          "published",
+          "kind"
+        ],
+        "title": "Rapid7PostOut",
+        "description": "A post of Rapid7's blog on the vulnerability: an Emergent Threat Response, or Rapid7's own disclosure."
       },
       "Rapid7RunOut": {
         "properties": {
@@ -2942,6 +7934,170 @@
           "machines_with_software"
         ],
         "title": "Rapid7StatusOut"
+      },
+      "ReferenceOut": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "title": "ReferenceOut"
+      },
+      "RuleCreate": {
+        "properties": {
+          "vendor": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Vendor"
+          },
+          "product": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Product"
+          },
+          "any_version": {
+            "type": "boolean",
+            "title": "Any Version",
+            "default": false
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "map",
+              "ignore"
+            ],
+            "title": "Action"
+          },
+          "keys": {
+            "items": {
+              "type": "string",
+              "maxLength": 420,
+              "pattern": "^(vp|cpe|purl|name):.{1,400}$"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Keys"
+          },
+          "shown_vendor": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Shown Vendor",
+            "default": ""
+          },
+          "shown_product": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Shown Product",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "vendor",
+          "product",
+          "action"
+        ],
+        "title": "RuleCreate",
+        "description": "A decision about a software name: it is these products, or it is to be ignored.\n\nA rule for a name the site already has a rule for replaces it."
+      },
+      "RuleOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "vendor": {
+            "type": "string",
+            "title": "Vendor"
+          },
+          "product": {
+            "type": "string",
+            "title": "Product"
+          },
+          "any_version": {
+            "type": "boolean",
+            "title": "Any Version"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "map",
+              "ignore"
+            ],
+            "title": "Action"
+          },
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Keys"
+          },
+          "shown_vendor": {
+            "type": "string",
+            "title": "Shown Vendor"
+          },
+          "shown_product": {
+            "type": "string",
+            "title": "Shown Product"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "vendor",
+          "product",
+          "any_version",
+          "action",
+          "keys",
+          "shown_vendor",
+          "shown_product",
+          "created_by",
+          "created_at"
+        ],
+        "title": "RuleOut"
       },
       "RunRequested": {
         "properties": {
@@ -3129,6 +8285,269 @@
         ],
         "title": "SiteCreate"
       },
+      "SiteFindingOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "vuln_id": {
+            "type": "string",
+            "title": "Vuln Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "cvss_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cvss Score"
+          },
+          "cvss_severity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cvss Severity"
+          },
+          "epss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Epss"
+          },
+          "kev": {
+            "type": "boolean",
+            "title": "Kev"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "P1",
+              "P2",
+              "P3",
+              "P4"
+            ],
+            "title": "Priority"
+          },
+          "priority_reason": {
+            "type": "string",
+            "title": "Priority Reason"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "affected",
+              "unknown"
+            ],
+            "title": "Verdict"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "confirmed",
+              "probable",
+              "possible"
+            ],
+            "title": "Confidence"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "new",
+              "acknowledged",
+              "in_progress",
+              "mitigated",
+              "not_affected",
+              "risk_accepted",
+              "resolved"
+            ],
+            "title": "Status"
+          },
+          "status_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Reason"
+          },
+          "triaged_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triaged By"
+          },
+          "triaged_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triaged At"
+          },
+          "review_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review By"
+          },
+          "is_baseline": {
+            "type": "boolean",
+            "title": "Is Baseline"
+          },
+          "first_seen": {
+            "type": "string",
+            "format": "date-time",
+            "title": "First Seen"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "fixed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fixed"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "confirmed_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "rapid7"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed By"
+          },
+          "rapid7": {
+            "$ref": "#/components/schemas/Rapid7CoverageOut"
+          },
+          "software": {
+            "$ref": "#/components/schemas/FindingSoftwareOut"
+          },
+          "site_slug": {
+            "type": "string",
+            "title": "Site Slug"
+          },
+          "site_name": {
+            "type": "string",
+            "title": "Site Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "vuln_id",
+          "title",
+          "cvss_score",
+          "cvss_severity",
+          "epss",
+          "kev",
+          "priority",
+          "priority_reason",
+          "verdict",
+          "confidence",
+          "status",
+          "status_reason",
+          "triaged_by",
+          "triaged_at",
+          "review_by",
+          "is_baseline",
+          "first_seen",
+          "resolved_at",
+          "fixed",
+          "source",
+          "note",
+          "confirmed_by",
+          "rapid7",
+          "software",
+          "site_slug",
+          "site_name"
+        ],
+        "title": "SiteFindingOut",
+        "description": "A finding of one of the caller's sites (the \"does it affect us?\" answer)."
+      },
       "SiteOut": {
         "properties": {
           "id": {
@@ -3156,6 +8575,21 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "mailboxes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Mailboxes"
+          },
+          "mail_language": {
+            "type": "string",
+            "enum": [
+              "en",
+              "de"
+            ],
+            "title": "Mail Language"
           },
           "role": {
             "anyOf": [
@@ -3189,6 +8623,8 @@
           "description",
           "archived",
           "created_at",
+          "mailboxes",
+          "mail_language",
           "role",
           "teams"
         ],
@@ -3304,11 +8740,351 @@
               }
             ],
             "title": "Archived"
+          },
+          "mailboxes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 320,
+                  "pattern": "^[^@\\s<>,;]+@[^@\\s<>,;]+\\.[^@\\s<>,;]+$"
+                },
+                "type": "array",
+                "maxItems": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mailboxes"
+          },
+          "mail_language": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "en",
+                  "de"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mail Language"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "SiteUpdate"
+      },
+      "SoftwareAddIn": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/AddedSoftwareIn"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Entries"
+          },
+          "teams": {
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{1,39}$"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Teams"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "entries"
+        ],
+        "title": "SoftwareAddIn"
+      },
+      "SoftwareAddOut": {
+        "properties": {
+          "added": {
+            "type": "integer",
+            "title": "Added"
+          },
+          "existing": {
+            "type": "integer",
+            "title": "Existing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "added",
+          "existing"
+        ],
+        "title": "SoftwareAddOut"
+      },
+      "SoftwareChangeIn": {
+        "properties": {
+          "vendor": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Vendor"
+          },
+          "product": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Product"
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Version",
+            "default": ""
+          },
+          "platform": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Platform",
+            "default": ""
+          },
+          "exposure": {
+            "type": "string",
+            "enum": [
+              "internet-facing",
+              "dmz",
+              "internal",
+              "unknown"
+            ],
+            "title": "Exposure",
+            "default": "unknown"
+          },
+          "installations": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 1.0,
+            "title": "Installations",
+            "default": 1
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Notes",
+            "default": ""
+          },
+          "review_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review By"
+          },
+          "teams": {
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{1,39}$"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Teams"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "vendor",
+          "product"
+        ],
+        "title": "SoftwareChangeIn"
+      },
+      "SoftwareGroupOut": {
+        "properties": {
+          "software": {
+            "$ref": "#/components/schemas/FindingSoftwareOut"
+          },
+          "findings": {
+            "type": "integer",
+            "title": "Findings"
+          },
+          "p1": {
+            "type": "integer",
+            "title": "P1"
+          },
+          "p2": {
+            "type": "integer",
+            "title": "P2"
+          },
+          "p3": {
+            "type": "integer",
+            "title": "P3"
+          },
+          "p4": {
+            "type": "integer",
+            "title": "P4"
+          },
+          "kev": {
+            "type": "integer",
+            "title": "Kev"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "P1",
+              "P2",
+              "P3",
+              "P4"
+            ],
+            "title": "Priority"
+          },
+          "update_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Update To"
+          },
+          "without_fix": {
+            "type": "integer",
+            "title": "Without Fix"
+          }
+        },
+        "type": "object",
+        "required": [
+          "software",
+          "findings",
+          "p1",
+          "p2",
+          "p3",
+          "p4",
+          "kev",
+          "priority",
+          "update_to",
+          "without_fix"
+        ],
+        "title": "SoftwareGroupOut",
+        "description": "A software entry with its findings: what updating it would resolve."
+      },
+      "SoftwareGroupPage": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SoftwareGroupOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "items"
+        ],
+        "title": "SoftwareGroupPage"
+      },
+      "SoftwareListIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "team": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9-]{1,39}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ListRowIn"
+            },
+            "type": "array",
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "Rows"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "rows"
+        ],
+        "title": "SoftwareListIn",
+        "description": "A list of software from a file (the browser reads it); it replaces the list of that name."
+      },
+      "SoftwareListOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "team": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ListTeamOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entries": {
+            "type": "integer",
+            "title": "Entries"
+          },
+          "last_import": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "may_change": {
+            "type": "boolean",
+            "title": "May Change"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "team",
+          "entries",
+          "last_import",
+          "may_change"
+        ],
+        "title": "SoftwareListOut"
       },
       "SoftwareOut": {
         "properties": {
@@ -3391,6 +9167,73 @@
             },
             "type": "array",
             "title": "Teams"
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "rapid7",
+              "file",
+              "manual"
+            ],
+            "title": "Origin"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "review_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review By"
+          },
+          "changed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed By"
+          },
+          "changed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed At"
+          },
+          "may_change": {
+            "type": "boolean",
+            "title": "May Change"
+          },
+          "filtered": {
+            "type": "boolean",
+            "title": "Filtered"
           }
         },
         "type": "object",
@@ -3411,7 +9254,15 @@
           "first_seen",
           "last_seen",
           "missing_runs",
-          "teams"
+          "teams",
+          "origin",
+          "source",
+          "notes",
+          "review_by",
+          "changed_by",
+          "changed_at",
+          "may_change",
+          "filtered"
         ],
         "title": "SoftwareOut"
       },
@@ -3526,6 +9377,10 @@
             "type": "string",
             "title": "Title"
           },
+          "notice": {
+            "type": "string",
+            "title": "Notice"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -3610,12 +9465,37 @@
           "anomaly": {
             "type": "boolean",
             "title": "Anomaly"
+          },
+          "running_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Running Since"
+          },
+          "waiting_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting Until"
           }
         },
         "type": "object",
         "required": [
           "name",
           "title",
+          "notice",
           "status",
           "enabled",
           "interval_seconds",
@@ -3625,9 +9505,54 @@
           "records_last_run",
           "consecutive_failures",
           "last_error",
-          "anomaly"
+          "anomaly",
+          "running_since"
         ],
         "title": "SourceHealthOut"
+      },
+      "SsvcOut": {
+        "properties": {
+          "exploitation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exploitation"
+          },
+          "automatable": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Automatable"
+          },
+          "technical_impact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Technical Impact"
+          }
+        },
+        "type": "object",
+        "required": [
+          "exploitation",
+          "automatable",
+          "technical_impact"
+        ],
+        "title": "SsvcOut"
       },
       "TeamCreate": {
         "properties": {
@@ -3796,6 +9721,21 @@
             },
             "type": "array",
             "title": "Rapid7 Groups"
+          },
+          "mailboxes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Mailboxes"
+          },
+          "mail_language": {
+            "type": "string",
+            "enum": [
+              "en",
+              "de"
+            ],
+            "title": "Mail Language"
           }
         },
         "type": "object",
@@ -3807,7 +9747,9 @@
           "created_at",
           "member_count",
           "role",
-          "rapid7_groups"
+          "rapid7_groups",
+          "mailboxes",
+          "mail_language"
         ],
         "title": "TeamOut"
       },
@@ -3865,11 +9807,199 @@
               }
             ],
             "title": "Description"
+          },
+          "mailboxes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 320,
+                  "pattern": "^[^@\\s<>,;]+@[^@\\s<>,;]+\\.[^@\\s<>,;]+$"
+                },
+                "type": "array",
+                "maxItems": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mailboxes"
+          },
+          "mail_language": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "en",
+                  "de"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mail Language"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "TeamUpdate"
+      },
+      "TriageIn": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "new",
+              "acknowledged",
+              "in_progress",
+              "mitigated",
+              "not_affected",
+              "risk_accepted"
+            ],
+            "title": "Status"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "review_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review By"
+          },
+          "finding_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Finding Ids"
+          },
+          "software_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Software Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "TriageIn",
+        "description": "A status for findings: those named, or all open ones of a software entry (``triage.py``)."
+      },
+      "TriageOut": {
+        "properties": {
+          "changed": {
+            "type": "integer",
+            "title": "Changed"
+          },
+          "unchanged": {
+            "type": "integer",
+            "title": "Unchanged"
+          },
+          "refused": {
+            "type": "integer",
+            "title": "Refused"
+          }
+        },
+        "type": "object",
+        "required": [
+          "changed",
+          "unchanged",
+          "refused"
+        ],
+        "title": "TriageOut"
+      },
+      "UnmappedOut": {
+        "properties": {
+          "vendor": {
+            "type": "string",
+            "title": "Vendor"
+          },
+          "product": {
+            "type": "string",
+            "title": "Product"
+          },
+          "shown_vendor": {
+            "type": "string",
+            "title": "Shown Vendor"
+          },
+          "shown_product": {
+            "type": "string",
+            "title": "Shown Product"
+          },
+          "entries": {
+            "type": "integer",
+            "title": "Entries"
+          },
+          "installations": {
+            "type": "integer",
+            "title": "Installations"
+          },
+          "can_decide": {
+            "type": "boolean",
+            "title": "Can Decide"
+          }
+        },
+        "type": "object",
+        "required": [
+          "vendor",
+          "product",
+          "shown_vendor",
+          "shown_product",
+          "entries",
+          "installations",
+          "can_decide"
+        ],
+        "title": "UnmappedOut",
+        "description": "A software name of the site that names no known product."
+      },
+      "UnmappedPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UnmappedOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "UnmappedPage"
       },
       "UserAdminOut": {
         "properties": {
@@ -4138,6 +10268,284 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VersionInterval": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "scheme": {
+            "type": "string",
+            "title": "Scheme"
+          },
+          "exact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exact"
+          },
+          "introduced": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Introduced"
+          },
+          "introduced_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Introduced After"
+          },
+          "fixed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fixed"
+          },
+          "last_affected": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Affected"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "scheme"
+        ],
+        "title": "VersionInterval",
+        "description": "Versions with one status: ``exact``, or between the bounds (a missing bound is open)."
+      },
+      "VulnerabilityOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "assigner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigner"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "cwes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Cwes"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceOut"
+            },
+            "type": "array",
+            "title": "References"
+          },
+          "cvss": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CvssOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attack_vector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attack Vector"
+          },
+          "ssvc": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SsvcOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nvd_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nvd Status"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/MetricOut"
+            },
+            "type": "array",
+            "title": "Metrics"
+          },
+          "affected": {
+            "items": {
+              "$ref": "#/components/schemas/AffectedOut"
+            },
+            "type": "array",
+            "title": "Affected"
+          },
+          "affected_total": {
+            "type": "integer",
+            "title": "Affected Total"
+          },
+          "kev": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KevOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "euvd": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EuvdOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "msrc": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MsrcOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "epss": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EpssOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rapid7": {
+            "$ref": "#/components/schemas/Rapid7ContentOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "assigner",
+          "title",
+          "description",
+          "published_at",
+          "updated_at",
+          "cwes",
+          "references",
+          "cvss",
+          "attack_vector",
+          "ssvc",
+          "nvd_status",
+          "metrics",
+          "affected",
+          "affected_total",
+          "kev",
+          "euvd",
+          "msrc",
+          "epss",
+          "rapid7"
+        ],
+        "title": "VulnerabilityOut"
       }
     }
   }

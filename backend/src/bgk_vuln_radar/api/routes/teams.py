@@ -94,6 +94,8 @@ def _team_out(team: Team, member_count: int, role: str | None, rapid7_groups: li
             "member_count": member_count,
             "role": role,
             "rapid7_groups": rapid7_groups,
+            "mailboxes": team.mailboxes,
+            "mail_language": team.mail_language,
         }
     )
 
