@@ -22,6 +22,11 @@
 # ports. The subnets are set in .env, so they can be moved if they collide with
 # other stacks on the host.
 #
+# Memory: every service has memswap_limit equal to mem_limit; change the two together.
+# Without it Docker lets a container use its limit again as swap, and one that outgrows
+# its limit makes the host swap for minutes before the kernel ends it (2026-12-09;
+# DEPLOYMENT.md, "A worker that runs out of memory").
+#
 # Deploy (details in DEPLOYMENT.md):
 #   cp .env.example .env                   # review every value
 #   mkdir -p -m 700 secrets                # the secret files, step 3
@@ -80,9 +85,10 @@ x-backend: &backend
 
 services:
   db:
-    # Pinned by tag AND digest. When upgrading, update both together:
-    #   docker buildx imagetools inspect postgres:<tag>
-    image: postgres:18.6-alpine3.24@sha256:83148c0bc09eac4d598b70a61e1404d0212b76c95c504bfd6c81a4c59ec91792
+    # The official PostgreSQL image with Alpine's updates, built from db/Dockerfile, where its
+    # tag and digest are pinned.
+    build: ./db
+    image: bgk-vuln-radar-db:${RADAR_VERSION:-0.1.0}
     container_name: radar-db
     restart: unless-stopped
     <<: *hardening
@@ -144,6 +150,7 @@ services:
       start_period: 30s
       retries: 5
     mem_limit: 4g
+    memswap_limit: 4g
     cpus: 2
     pids_limit: 256
     stop_grace_period: 60s
@@ -171,6 +178,7 @@ services:
       db:
         condition: service_healthy
     mem_limit: 512m
+    memswap_limit: 512m
     cpus: 1
     pids_limit: 64
 
@@ -192,6 +200,8 @@ services:
       # Only to tell users whether mail can be sent; worker-egress sends it.
       RADAR_SMTP_HOST: ${SMTP_HOST:-}
       RADAR_MAIL_FROM: ${MAIL_FROM:-}
+      RADAR_MAIL_CONTACT: ${MAIL_CONTACT:-}
+      RADAR_NEWS_MAIL_HOURS: ${NEWS_MAIL_HOURS:-}
       # Changed mail templates, for the digest preview.
       RADAR_MAIL_TEMPLATES_DIR: /etc/bgk-vuln-radar/mail-templates
       # Outbound proxy for the IdP's token endpoint, if the host needs one.
@@ -219,6 +229,7 @@ services:
       start_period: 20s
       retries: 3
     mem_limit: 1g
+    memswap_limit: 1g
     cpus: 2
     pids_limit: 128
 
@@ -237,7 +248,8 @@ services:
     # Database only: no route to the internet.
     networks:
       - backend
-    mem_limit: 2g
+    mem_limit: 6g
+    memswap_limit: 6g
     cpus: 2
     pids_limit: 128
 
@@ -263,10 +275,13 @@ services:
       RADAR_SMTP_PORT: ${SMTP_PORT:-}
       RADAR_SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
       RADAR_SMTP_VERIFY_TLS: ${SMTP_VERIFY_TLS:-true}
+      RADAR_SMTP_TLS_HOSTNAME: ${SMTP_TLS_HOSTNAME:-}
       RADAR_SMTP_CA_FILE: /run/secrets/smtp_ca
       RADAR_SMTP_USERNAME: ${SMTP_USERNAME:-}
       RADAR_SMTP_PASSWORD_FILE: /run/secrets/smtp_password
       RADAR_MAIL_FROM: ${MAIL_FROM:-}
+      RADAR_MAIL_CONTACT: ${MAIL_CONTACT:-}
+      RADAR_NEWS_MAIL_HOURS: ${NEWS_MAIL_HOURS:-}
       RADAR_MAIL_TEMPLATES_DIR: /etc/bgk-vuln-radar/mail-templates
       RADAR_TEAMS_WEBHOOK_FILE: /run/secrets/teams_webhook
     secrets:
@@ -289,6 +304,7 @@ services:
       - backend
       - egress
     mem_limit: 2g
+    memswap_limit: 2g
     cpus: 2
     pids_limit: 128
 
@@ -329,6 +345,7 @@ services:
       start_period: 10s
       retries: 3
     mem_limit: 256m
+    memswap_limit: 256m
     cpus: 1
     pids_limit: 256
     stop_grace_period: 30s

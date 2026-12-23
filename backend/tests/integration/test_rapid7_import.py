@@ -311,3 +311,58 @@ async def test_the_detections_table_is_read_without_proof_or_host_data(
     await run_import(sessionmaker, staged, scenario_machines())
     assert VULNERABILITY_COLUMNS in read
     assert all(columns is not None and "proof" not in columns for columns in read)
+
+
+async def test_an_updated_version_keeps_the_entry_and_its_findings(
+    sessionmaker: async_sessionmaker[AsyncSession], staged: Settings
+) -> None:
+    """The same product on the same platform and exposure with another version is the same software: its
+    findings and their triage stay; what the new version is not affected by resolves as updated."""
+    from bgk_vuln_radar.matching.engine import match_site
+    from bgk_vuln_radar.models import Finding, FindingEvent
+    from matching_scenario import load_distro_feeds
+
+    scenario = await create_scenario(sessionmaker)
+    jammy = ("Linux", "Ubuntu", "Linux", "22.04.5")
+
+    def machine(openssh: str, vim: str) -> Machine:
+        software = [("Ubuntu", "openssh-client", openssh, "", "", 1.0), ("Ubuntu", "vim-common", vim, "", "", 1.0)]
+        return Machine("m1", ["BGK Linux", "BGK all"], jammy, software=software)
+
+    await run_import(sessionmaker, staged, [machine("1:8.9p1-3ubuntu0.6", "2:8.2.3995-1ubuntu2.20")])
+    await load_distro_feeds(sessionmaker, staged)  # the feeds fetch the releases the inventory has
+    await match_site(sessionmaker, scenario.bgk)
+    async with sessionmaker() as db:
+        findings = {f.product: f for f in await db.scalars(select(Finding).where(Finding.site_id == scenario.bgk))}
+        assert {"openssh-client", "vim-common"} <= set(findings)
+        for finding in findings.values():
+            finding.status, finding.triaged_by = "acknowledged", "Ana"
+        await db.commit()
+        before = {product: (f.id, f.software_id) for product, f in findings.items()}
+
+    # The machine updated: openssh to the fixed version, vim to a newer one still without a fix.
+    await run_import(sessionmaker, staged, [machine("1:8.9p1-3ubuntu0.10", "2:8.2.3995-1ubuntu2.31")])
+    async with sessionmaker() as db:
+        record = await latest_import(db, scenario.bgk)
+        software = {s.product: s for s in await db.scalars(select(Software).where(Software.site_id == scenario.bgk))}
+    assert (record.added, record.removed, record.missing, record.replaced) == (0, 0, 0, 2)
+    vim = software["vim-common"]
+    assert (vim.id, vim.version, vim.replaced_version) == (
+        before["vim-common"][1],
+        "2:8.2.3995-1ubuntu2.31",
+        "2:8.2.3995-1ubuntu2.20",
+    )
+    assert vim.replaced_at is not None and vim.changed_at is None  # not quiet: a new CVE of the new version is news
+    await match_site(sessionmaker, scenario.bgk)
+    async with sessionmaker() as db:
+        vim_finding = await db.get(Finding, before["vim-common"][0])
+        ssh_finding = await db.get(Finding, before["openssh-client"][0])
+        kinds = list(await db.scalars(select(FindingEvent.kind).where(FindingEvent.site_id == scenario.bgk)))
+    assert vim_finding is not None and ssh_finding is not None
+    assert (vim_finding.status, vim_finding.triaged_by, vim_finding.version) == (
+        "acknowledged",
+        "Ana",
+        "2:8.2.3995-1ubuntu2.31",
+    )
+    assert (ssh_finding.status, ssh_finding.status_reason) == ("resolved", "updated to 1:8.9p1-3ubuntu0.10")
+    assert "new" not in kinds and "reopened" not in kinds

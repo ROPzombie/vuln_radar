@@ -2275,6 +2275,23 @@
             }
           },
           {
+            "name": "resolved_since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Resolved Since"
+            }
+          },
+          {
             "name": "q",
             "in": "query",
             "required": false,
@@ -2586,6 +2603,23 @@
                 }
               ],
               "title": "News Since"
+            }
+          },
+          {
+            "name": "resolved_since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Resolved Since"
             }
           },
           {
@@ -2920,6 +2954,23 @@
                 }
               ],
               "title": "News Since"
+            }
+          },
+          {
+            "name": "resolved_since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Resolved Since"
             }
           },
           {
@@ -3616,6 +3667,94 @@
         }
       }
     },
+    "/api/me/mail/news": {
+      "put": {
+        "tags": [
+          "mail"
+        ],
+        "summary": "Choose News Mail",
+        "description": "Switch the mail about new announcements of the News page on or off for the caller.",
+        "operationId": "choose_news_mail_api_me_mail_news_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewsMailChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailSettingsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/mail/news/preview": {
+      "get": {
+        "tags": [
+          "mail"
+        ],
+        "summary": "Preview News Mail",
+        "description": "The mail about the announcements of the last ``hours`` as the caller would get it, were they all new:\nwith their own findings, and a story only where their software carries its name.",
+        "operationId": "preview_news_mail_api_me_mail_news_preview_get",
+        "parameters": [
+          {
+            "name": "hours",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 168,
+              "minimum": 1,
+              "default": 24,
+              "title": "Hours"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailPreviewOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/sites/{slug}/mail/preview": {
       "get": {
         "tags": [
@@ -4198,6 +4337,179 @@
         }
       }
     },
+    "/api/rapid7/gaps": {
+      "get": {
+        "tags": [
+          "rapid7"
+        ],
+        "summary": "Gaps",
+        "description": "The CVEs with open findings that InsightVM has no check for, over all sites; most urgent first.",
+        "operationId": "gaps_api_rapid7_gaps_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "priority",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "P1",
+                    "P2",
+                    "P3",
+                    "P4"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Priority"
+            }
+          },
+          {
+            "name": "confidence",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "confirmed",
+                    "probable",
+                    "possible"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Confidence"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rapid7GapsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rapid7/gaps/export.csv": {
+      "get": {
+        "tags": [
+          "rapid7"
+        ],
+        "summary": "Export Gaps",
+        "description": "The same list as CSV for Excel in German (semicolons, decimal commas, UTF-8 with a byte order\nmark): a row per CVE with all its software and sites, and a link to its lookup.",
+        "operationId": "export_gaps_api_rapid7_gaps_export_csv_get",
+        "parameters": [
+          {
+            "name": "priority",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "P1",
+                    "P2",
+                    "P3",
+                    "P4"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Priority"
+            }
+          },
+          {
+            "name": "confidence",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "confirmed",
+                    "probable",
+                    "possible"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Confidence"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The CVEs without a check as CSV",
+            "content": {
+              "text/csv": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/vulnerabilities/{vuln_id}": {
       "get": {
         "tags": [
@@ -4272,6 +4584,152 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/news": {
+      "get": {
+        "tags": [
+          "news"
+        ],
+        "summary": "News",
+        "description": "What the press wrote about in the last ``hours``: announcements and mentions, newest first.",
+        "operationId": "news_api_news_get",
+        "parameters": [
+          {
+            "name": "hours",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 672,
+              "minimum": 1,
+              "default": 72,
+              "title": "Hours"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/news/setup": {
+      "get": {
+        "tags": [
+          "news"
+        ],
+        "summary": "Setup",
+        "description": "The sites the board reads with what each brought, the shared mailboxes of the news mail, and the\nlast mails (admins).",
+        "operationId": "setup_api_news_setup_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewsSetupOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/news/mailboxes": {
+      "post": {
+        "tags": [
+          "news"
+        ],
+        "summary": "Add Mailbox",
+        "description": "Add a shared mailbox for the mail about new announcements (admins). Its mail names no site.",
+        "operationId": "add_mailbox_api_news_mailboxes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewsMailboxIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewsMailboxOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/news/mailboxes/{mailbox_id}": {
+      "delete": {
+        "tags": [
+          "news"
+        ],
+        "summary": "Remove Mailbox",
+        "description": "Take a shared mailbox off the list (admins).",
+        "operationId": "remove_mailbox_api_news_mailboxes__mailbox_id__delete",
+        "parameters": [
+          {
+            "name": "mailbox_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Mailbox Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -6168,6 +6626,11 @@
             "type": "integer",
             "title": "Removed"
           },
+          "replaced": {
+            "type": "integer",
+            "title": "Replaced",
+            "default": 0
+          },
           "missing": {
             "type": "integer",
             "title": "Missing"
@@ -6714,6 +7177,16 @@
             },
             "type": "array",
             "title": "Scopes"
+          },
+          "news": {
+            "type": "boolean",
+            "title": "News",
+            "default": false
+          },
+          "news_hours": {
+            "type": "string",
+            "title": "News Hours",
+            "default": "7-18"
           }
         },
         "type": "object",
@@ -6894,6 +7367,533 @@
         ],
         "title": "MsrcOut",
         "description": "Microsoft's exploit status of one of its CVEs (the Security Update Guide)."
+      },
+      "NewsArticleOut": {
+        "properties": {
+          "feed": {
+            "type": "string",
+            "title": "Feed"
+          },
+          "site": {
+            "type": "string",
+            "title": "Site"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "link": {
+            "type": "string",
+            "title": "Link"
+          },
+          "published": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published"
+          },
+          "language": {
+            "type": "string",
+            "title": "Language"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "text_fetched": {
+            "type": "boolean",
+            "title": "Text Fetched"
+          },
+          "by_title": {
+            "type": "boolean",
+            "title": "By Title",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "feed",
+          "site",
+          "title",
+          "link",
+          "published",
+          "language",
+          "kind",
+          "text_fetched"
+        ],
+        "title": "NewsArticleOut"
+      },
+      "NewsFeedOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "language": {
+            "type": "string",
+            "title": "Language"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "reads_articles": {
+            "type": "boolean",
+            "title": "Reads Articles"
+          },
+          "counts": {
+            "type": "boolean",
+            "title": "Counts"
+          },
+          "articles": {
+            "type": "integer",
+            "title": "Articles"
+          },
+          "read": {
+            "type": "integer",
+            "title": "Read"
+          },
+          "with_cve": {
+            "type": "integer",
+            "title": "With Cve"
+          },
+          "newest": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newest"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "title",
+          "language",
+          "kind",
+          "reads_articles",
+          "counts",
+          "articles",
+          "read",
+          "with_cve",
+          "newest",
+          "problem"
+        ],
+        "title": "NewsFeedOut",
+        "description": "A site the board reads, and what its feed brought in the last thirty days."
+      },
+      "NewsFindingsOut": {
+        "properties": {
+          "site": {
+            "type": "string",
+            "title": "Site"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "open": {
+            "type": "integer",
+            "title": "Open"
+          }
+        },
+        "type": "object",
+        "required": [
+          "site",
+          "name",
+          "open"
+        ],
+        "title": "NewsFindingsOut",
+        "description": "The caller's open findings of the CVE in one site."
+      },
+      "NewsItemOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "cve",
+              "notice",
+              "story"
+            ],
+            "title": "Kind"
+          },
+          "cve_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cve Id"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "cvss_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cvss Score"
+          },
+          "cvss_severity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cvss Severity"
+          },
+          "epss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Epss"
+          },
+          "kev": {
+            "type": "boolean",
+            "title": "Kev"
+          },
+          "first_seen": {
+            "type": "string",
+            "format": "date-time",
+            "title": "First Seen"
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Seen"
+          },
+          "sites": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sites"
+          },
+          "articles": {
+            "items": {
+              "$ref": "#/components/schemas/NewsArticleOut"
+            },
+            "type": "array",
+            "title": "Articles"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/NewsFindingsOut"
+            },
+            "type": "array",
+            "title": "Findings"
+          },
+          "software": {
+            "items": {
+              "$ref": "#/components/schemas/NewsSoftwareOut"
+            },
+            "type": "array",
+            "title": "Software"
+          },
+          "announcement": {
+            "type": "boolean",
+            "title": "Announcement"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "kind",
+          "cve_id",
+          "title",
+          "cvss_score",
+          "cvss_severity",
+          "epss",
+          "kev",
+          "first_seen",
+          "last_seen",
+          "sites",
+          "articles",
+          "findings",
+          "announcement"
+        ],
+        "title": "NewsItemOut",
+        "description": "A CVE the press writes about, a notice of an authority without a CVE, or a story without one that\ntwo sites or more tell and that software of the caller carries the name of."
+      },
+      "NewsMailChoice": {
+        "properties": {
+          "news": {
+            "type": "boolean",
+            "title": "News"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "news"
+        ],
+        "title": "NewsMailChoice"
+      },
+      "NewsMailOut": {
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "recipients": {
+            "type": "integer",
+            "title": "Recipients"
+          },
+          "refused": {
+            "type": "integer",
+            "title": "Refused"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Counts"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "created_at",
+          "status",
+          "recipients",
+          "refused",
+          "counts",
+          "error"
+        ],
+        "title": "NewsMailOut",
+        "description": "One hour's mail about new announcements."
+      },
+      "NewsMailboxIn": {
+        "properties": {
+          "address": {
+            "type": "string",
+            "maxLength": 320,
+            "pattern": "^[^@\\s<>,;]+@[^@\\s<>,;]+\\.[^@\\s<>,;]+$",
+            "title": "Address"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "en",
+              "de"
+            ],
+            "title": "Language",
+            "default": "en"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "address"
+        ],
+        "title": "NewsMailboxIn"
+      },
+      "NewsMailboxOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "address": {
+            "type": "string",
+            "title": "Address"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "en",
+              "de"
+            ],
+            "title": "Language"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "address",
+          "language"
+        ],
+        "title": "NewsMailboxOut"
+      },
+      "NewsOut": {
+        "properties": {
+          "hours": {
+            "type": "integer",
+            "title": "Hours"
+          },
+          "all_sites": {
+            "type": "boolean",
+            "title": "All Sites"
+          },
+          "announcements": {
+            "items": {
+              "$ref": "#/components/schemas/NewsItemOut"
+            },
+            "type": "array",
+            "title": "Announcements"
+          },
+          "mentions": {
+            "items": {
+              "$ref": "#/components/schemas/NewsItemOut"
+            },
+            "type": "array",
+            "title": "Mentions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "hours",
+          "all_sites",
+          "announcements",
+          "mentions"
+        ],
+        "title": "NewsOut"
+      },
+      "NewsSetupOut": {
+        "properties": {
+          "feeds": {
+            "items": {
+              "$ref": "#/components/schemas/NewsFeedOut"
+            },
+            "type": "array",
+            "title": "Feeds"
+          },
+          "mailboxes": {
+            "items": {
+              "$ref": "#/components/schemas/NewsMailboxOut"
+            },
+            "type": "array",
+            "title": "Mailboxes"
+          },
+          "subscribers": {
+            "type": "integer",
+            "title": "Subscribers"
+          },
+          "hours": {
+            "type": "string",
+            "title": "Hours"
+          },
+          "relay": {
+            "type": "boolean",
+            "title": "Relay"
+          },
+          "mails": {
+            "items": {
+              "$ref": "#/components/schemas/NewsMailOut"
+            },
+            "type": "array",
+            "title": "Mails"
+          }
+        },
+        "type": "object",
+        "required": [
+          "feeds",
+          "mailboxes",
+          "subscribers",
+          "hours",
+          "relay",
+          "mails"
+        ],
+        "title": "NewsSetupOut",
+        "description": "The admins' view of the news: the sites read, and who gets the mail."
+      },
+      "NewsSoftwareOut": {
+        "properties": {
+          "site": {
+            "type": "string",
+            "title": "Site"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "entries": {
+            "type": "integer",
+            "title": "Entries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "site",
+          "name",
+          "entries"
+        ],
+        "title": "NewsSoftwareOut",
+        "description": "Software in one of the caller's sites that carries a story's name."
       },
       "NoiseFilterIn": {
         "properties": {
@@ -7731,6 +8731,198 @@
         ],
         "title": "Rapid7CoverageOut",
         "description": "What Rapid7 knows of the finding's vulnerability (docs/PLAN.md, section 5)."
+      },
+      "Rapid7GapOut": {
+        "properties": {
+          "vuln_id": {
+            "type": "string",
+            "title": "Vuln Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "P1",
+              "P2",
+              "P3",
+              "P4"
+            ],
+            "title": "Priority"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "confirmed",
+              "probable",
+              "possible"
+            ],
+            "title": "Confidence"
+          },
+          "kev": {
+            "type": "boolean",
+            "title": "Kev"
+          },
+          "cvss_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cvss Score"
+          },
+          "cvss_severity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cvss Severity"
+          },
+          "epss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Epss"
+          },
+          "published": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published"
+          },
+          "software": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Software"
+          },
+          "software_total": {
+            "type": "integer",
+            "title": "Software Total"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/Rapid7GapSiteOut"
+            },
+            "type": "array",
+            "title": "Sites"
+          },
+          "findings": {
+            "type": "integer",
+            "title": "Findings"
+          },
+          "installations": {
+            "type": "integer",
+            "title": "Installations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "vuln_id",
+          "title",
+          "priority",
+          "confidence",
+          "kev",
+          "cvss_score",
+          "cvss_severity",
+          "epss",
+          "published",
+          "software",
+          "software_total",
+          "sites",
+          "findings",
+          "installations"
+        ],
+        "title": "Rapid7GapOut",
+        "description": "A CVE with open findings that InsightVM has no check for, over all sites (admins)."
+      },
+      "Rapid7GapSiteOut": {
+        "properties": {
+          "site": {
+            "type": "string",
+            "title": "Site"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "findings": {
+            "type": "integer",
+            "title": "Findings"
+          },
+          "installations": {
+            "type": "integer",
+            "title": "Installations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "site",
+          "name",
+          "findings",
+          "installations"
+        ],
+        "title": "Rapid7GapSiteOut",
+        "description": "A site's open findings of a CVE that InsightVM has no check for."
+      },
+      "Rapid7GapsOut": {
+        "properties": {
+          "loaded": {
+            "type": "boolean",
+            "title": "Loaded"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "findings": {
+            "type": "integer",
+            "title": "Findings"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Rapid7GapOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loaded",
+          "total",
+          "findings",
+          "items"
+        ],
+        "title": "Rapid7GapsOut"
       },
       "Rapid7GroupOut": {
         "properties": {

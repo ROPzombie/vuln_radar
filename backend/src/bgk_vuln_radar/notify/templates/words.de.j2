@@ -22,6 +22,7 @@
 {% set reasons = {
     "exploited (CISA SSVC)": "ausgenutzt (CISA SSVC)",
     "exploited (ENISA EUVD)": "ausgenutzt (ENISA EUVD)",
+    "exploited (Microsoft)": "ausgenutzt (Microsoft)",
     "public exploit (": "öffentlicher Exploit (",
     "Rapid7 emergent threat response": "Rapid7 Emergent Threat Response",
     "public proof of concept, automatable (CISA SSVC)": "öffentlicher Proof of Concept, automatisierbar (CISA SSVC)",
@@ -52,6 +53,8 @@ Sie erhalten diese Mail, weil Sie im Radar E-Mails für {{ title }} eingeschalte
 {#- Ein Softwareeintrag: seine Verwundbarkeiten, die Version, die sie behebt, die nicht genannten. -#}
 {% macro vulnerabilities(n) %}{{ n }} Verwundbarkeiten{% endmacro %}
 {% macro packages(n) %}{{ n }} Pakete{% endmacro %}
+{#- Die Softwareeinträge eines Produkts, für die ein Eintrag der Mail steht, und ihre Versionen. -#}
+{% macro software_entries(n, versions) %}{{ n }} Softwareeinträge{{ ", " ~ versions ~ " Versionen" if versions > 1 else "" }}{% endmacro %}
 {% macro update_to(version) %}Update auf {{ version }}{% endmacro %}
 {% set no_fix = "noch kein Fix" %}
 {% macro more(n) %}und {{ n }} weitere{% endmacro %}
@@ -60,3 +63,24 @@ Sie erhalten diese Mail, weil Sie im Radar E-Mails für {{ title }} eingeschalte
 {% macro alert_heading(title) %}Neue P1-Befunde in {{ title }}{% endmacro %}
 {% set alert_lead = "Sofortige Maßnahme: Das Radar hat diese Befunde zu ausgenutzten Verwundbarkeiten gefunden. Die nächste Übersicht führt sie ebenfalls auf." %}
 {% macro alert_many(n) %}{{ n }} Befunde{% endmacro %}
+\n
+{#- Die Nachrichten-Mail (news.*.j2): neue Meldungen der Seite „News“, für alle, die sie bestellt haben. -#}
+{% macro news_heading(n) %}{{ "Eine neue Meldung" if n == 1 else n ~ " neue Meldungen" }} in den Sicherheitsnachrichten{% endmacro %}
+{% set news_lead = "Neu auf der Seite „News“ des Radars:" %}
+{% set news_notice = "BSI-Mitteilung" %}
+{% macro news_subject(n, first) -%}
+Sicherheitsnachrichten: {{ first.heading or news_notice }}{{ " – " ~ first.title if n == 1 else " und " ~ (n - 1) ~ (" weitere Meldung" if n == 2 else " weitere Meldungen") }}
+{%- endmacro %}
+{% macro news_open(site, n) %}{{ site }}: {{ n }} {{ "offener Befund" if n == 1 else "offene Befunde" }}{% endmacro %}
+{% set news_none_anywhere = "In keinem Inventar." %}
+{% set news_none_yours = "Nichts in Ihren Sites." %}
+{% macro news_software(site, n) %}{{ site }}: {{ n }} {{ "Softwareeintrag" if n == 1 else "Softwareeinträge" }} mit diesem Namen{% endmacro %}
+{% set news_in_inventory = "Software mit diesem Namen ist in unserem Inventar." %}
+{% macro news_more(n) %}und {{ n }} {{ "weiterer Artikel" if n == 1 else "weitere Artikel" }}{% endmacro %}
+{% set news_lookup = "Nachschlagen" %}
+{% set news_board = "Alle Nachrichten" %}
+{#- Die letzte Zeile: warum die Mail kam und wie man sie abbestellt. Mit einer Kontaktadresse (MAIL_CONTACT
+    in .env) nennt sie diese; ohne steht dort, wo man die Mail selbst abschaltet. -#}
+{% macro news_why(radar_url, contact) -%}
+Sie erhalten diese Mail, weil im Vulnerability-Radar ({{ radar_url }}) die Sicherheitsnachrichten für Sie abonniert wurden. {% if contact %}Falls Sie diese abschalten möchten, wenden Sie sich bitte an: {{ contact }}.{% else %}Sie können sie dort im Kontomenü unter „E-mail notifications“ abschalten.{% endif %}
+{%- endmacro %}

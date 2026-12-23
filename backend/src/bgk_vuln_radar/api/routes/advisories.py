@@ -10,15 +10,15 @@ advisory (``raw_record``); the CVEs' own data from the vulnerability tables.
 from __future__ import annotations
 
 import re
-import uuid
 from collections import Counter
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path, status
-from sqlalchemy import ColumnElement, and_, false, func, or_, select
+from sqlalchemy import func, select
 
 from bgk_vuln_radar.api.deps import Auth, DbSession
-from bgk_vuln_radar.models import Finding, KevEntry, RawRecord, Site, SoftwareTeam, VulnAffected, Vulnerability
+from bgk_vuln_radar.core.access import visible_findings
+from bgk_vuln_radar.models import Finding, KevEntry, RawRecord, Site, VulnAffected, Vulnerability
 from bgk_vuln_radar.models.finding import OPEN_STATUSES
 from bgk_vuln_radar.normalize.cve5 import parse_datetime
 from bgk_vuln_radar.schemas.vulnerabilities import AdvisoryCveOut, AdvisoryOut, AdvisoryProductOut
@@ -41,19 +41,6 @@ def wid_id(value: str) -> str | None:
 def portal_url(wid: str) -> str:
     """BSI's page of the advisory (its portal drops the "W")."""
     return PORTAL + wid.replace("WID-SEC-W-", "WID-SEC-", 1)
-
-
-def visible_findings(auth: Auth, sites: list[uuid.UUID]) -> ColumnElement[bool]:
-    """The findings the caller may see in ``sites``: whole sites they have a role in, their teams' software
-    elsewhere (as the lookup of a CVE answers "does it affect us?")."""
-    visible: list[ColumnElement[bool]] = []
-    for site_id in sites:
-        if auth.role_in(site_id) is not None:
-            visible.append(Finding.site_id == site_id)
-        elif teams := auth.teams_in(site_id):
-            owned = select(SoftwareTeam.software_id).where(SoftwareTeam.team_id.in_(list(teams)))
-            visible.append(and_(Finding.site_id == site_id, Finding.software_id.in_(owned)))
-    return or_(*visible) if visible else false()
 
 
 @router.get("/{advisory_id}")

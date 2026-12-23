@@ -20,8 +20,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from bgk_vuln_radar.models.base import Base, utcnow
 
-#: ``digest``: the weekday digest; ``alert``: a mail about new P1 findings; ``test``: a test of the relay.
-MAIL_KINDS = ("digest", "alert", "test")
+#: ``digest``: the weekday digest; ``alert``: a mail about new P1 findings; ``test``: a test of the relay;
+#: ``news``: new announcements of the news board, to those who asked (no site: ``site_id`` is null).
+MAIL_KINDS = ("digest", "alert", "test", "news")
 #: ``empty``: nothing new, no mail; ``partly``: the relay refused some recipients.
 MAIL_STATUSES = ("sent", "partly", "failed", "empty")
 #: The languages of the mails, chosen per user and per site's or team's shared mailboxes.

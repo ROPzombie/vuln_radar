@@ -88,6 +88,20 @@ def test_titles_from_the_vulnerability_data_are_escaped_in_html() -> None:
     assert "&lt;script&gt;alert(&#34;x&#34;)&lt;/script&gt;" in page
 
 
+def test_what_the_wording_inserts_is_escaped_in_html_too() -> None:
+    """A fixed version comes from a feed like a title does, and reaches the mail through a macro of the
+    wording ("update to …"). Jinja2 takes what a macro returns for safe: until 2026-11-27 it was not escaped."""
+    crafted = kernel_cve(1, "P1", fixed='5.15<a href="https://evil.example">here</a>')
+    for language in ("en", "de"):
+        mail = render_digest(report(crafted), "https://vr.example.org", language)
+        assert "evil.example" in mail.text  # the text part says what the record says
+        assert '<a href="https://evil.example">' not in mail.html
+        assert "5.15&lt;a href=&#34;https://evil.example&#34;&gt;here&lt;/a&gt;" in mail.html
+    # The radar's own markup and wording are untouched by it.
+    page = render_digest(report(CHROME), "https://vr.example.org", "de").html
+    assert '<a href="https://vr.example.org/' in page and "Kritische Priorität / Sofortige Maßnahme" in page
+
+
 def test_a_digest_of_counts_only_names_them_in_the_subject() -> None:
     assert render_digest(report(P4=3), "https://vr.example.org").subject.startswith("Vulnerability radar BGA: 3 new")
 
@@ -188,6 +202,115 @@ def test_the_packages_of_an_ubuntu_source_package_are_one_entry(tmp_path: Path) 
     changed("words.en.j2", "{% macro packages(n) %}{{ n }} packages{% endmacro %}", "", tmp_path)
     copied = render_digest(report(*common, *server), "https://x", "en", tmp_path).text
     assert "- mariadb 1:10.11.13-0ubuntu0.24.04.1 (Ubuntu Linux 24.04)\n" in copied
+
+
+def chrome(software: int, n: int, version: str, platform: str = "Microsoft Windows 11", **change: object) -> Item:
+    """A finding of one of Chrome's CVEs on one of its software entries: there is one per version and platform."""
+    found = dataclasses.replace(
+        CHROME,
+        finding_id=uuid.UUID(int=2000 + 10 * software + n),
+        vuln_id=f"CVE-2026-1481{n}",
+        version=version,
+        platform=platform,
+        priority="P2",
+        reason="CVSS 8.8",
+        kind="new",
+        previous=None,
+        software_id=uuid.UUID(int=200 + software),
+        fixed="159.0.8154.58",
+    )
+    return dataclasses.replace(found, **change)  # type: ignore[arg-type]
+
+
+def test_the_software_entries_of_one_product_are_one_entry(tmp_path: Path) -> None:
+    """Those the same update settles: one line per CVE, by its most urgent finding (one entry is exposed: P1)."""
+    old = [chrome(1, n, "152.0.7977.76", "Microsoft Windows 10") for n in (1, 2, 3)]
+    newer = [chrome(2, n, "158.0.8127.109") for n in (2, 3)]
+    exposed = chrome(3, 3, "158.0.8127.109", "Microsoft Windows Server 2022", priority="P1", reason="in CISA KEV")
+    words = render_digest(report(*old, *newer, exposed), "https://x")
+    assert (
+        "P1 Critical Priority / Immediate Action\n"
+        "- Google Chrome · 3 software entries, 2 versions\n"
+        "  3 vulnerabilities (1 P1, 2 P2) · update to 159.0.8154.58\n"
+        "  CVE-2026-14813 · in CISA KEV · new\n"
+        "  CVE-2026-14811 · CVSS 8.8 · new\n"
+        "  CVE-2026-14812 · CVSS 8.8 · new\n"
+        "  https://x/findings?site=bga&q=Google+Chrome&since=2026-10-26T06%3A00%3A00Z\n"
+    ) in words.text
+    assert words.text.count("- Google Chrome") == 1
+    assert words.subject.startswith("Vulnerability radar BGA: 1 P1, 5 P2")  # the totals count findings
+    assert '<a href="https://x/findings?site=bga&amp;q=Google+Chrome&amp;since=' in words.html
+    assert "Google Chrome</a></b> · 3 software entries, 2 versions" in words.html
+    german = render_digest(report(*old, *newer, exposed), "https://x", "de").text
+    assert "- Google Chrome · 3 Softwareeinträge, 2 Versionen\n  3 Verwundbarkeiten (1 P1, 2 P2)" in german
+    # What the entries share stays in the name: the version, or the platform.
+    assert "- Google Chrome 158.0.8127.109 · 2 software entries\n" in render_digest(report(*newer, exposed), "x").text
+    both = render_digest(report(*newer, chrome(4, 2, "157.0.8100.7")), "https://x").text
+    assert "- Google Chrome (Microsoft Windows 11) · 2 software entries, 2 versions\n" in both
+    # The radar's page gets them one by one, as before.
+    assert [news.covers for news in reports.by_software([*old, *newer, exposed])] == [1, 1, 1]
+    # A copy of the words made before has no word for them: the entry goes without it.
+    changed("words.en.j2", "{% macro software_entries(n, versions) %}", "{% macro unused(n, versions) %}", tmp_path)
+    assert (
+        "- Google Chrome\n  3 vulnerabilities" in render_digest(report(*old, *newer, exposed), "x", "en", tmp_path).text
+    )
+
+
+def test_entries_of_one_product_that_differ_in_their_update_stay_apart() -> None:
+    """And those of another vendor's product of that name. An Ubuntu package alone in its source package, on
+    two releases, is one product, not one source package."""
+    old = [chrome(1, n, "152.0.7977.76") for n in (1, 2)]
+    updated = chrome(2, 4, "159.0.8154.58", fixed="160.0.8201.5")
+    other = [dataclasses.replace(item, vendor="Example", software_id=uuid.UUID(int=299)) for item in old]
+    text = render_digest(report(*old, updated, *other), "https://x").text
+    assert text.count("- Google Chrome 152.0.7977.76 (Microsoft Windows 11)\n") == 2
+    assert "- Google Chrome 159.0.8154.58 (Microsoft Windows 11)\n  CVE-2026-14814 · CVSS 8.8 · new" in text
+    assert "software entries" not in text
+    noble = [mariadb("mariadb-common", n, "P2", 1) for n in (1, 2)]
+    jammy = [
+        dataclasses.replace(
+            item,
+            finding_id=uuid.UUID(int=3000 + n),
+            software_id=uuid.UUID(int=3),
+            version="1:10.6.22-0ubuntu0.22.04.1",
+            platform="Ubuntu Linux 22.04",
+            source="ubuntu:22.04/src:mariadb",
+        )
+        for n, item in enumerate(noble)
+    ]
+    packages = render_digest(report(*noble, *jammy), "https://x").text
+    assert (
+        "- mariadb-common · 2 software entries, 2 versions\n"
+        "  2 vulnerabilities · no fix yet\n"
+        "  CVE-2026-41001 · CVSS 9.8 · new\n"
+        "  CVE-2026-41002 · CVSS 9.8 · new\n"
+        "  https://x/findings?site=bga&q=mariadb-common&since="
+    ) in packages
+    # The binary packages of a source package stay its entry, beside one of the same product elsewhere.
+    server = [mariadb("mariadb-server", n, "P2", 2) for n in (1, 2)]
+    grouped = render_digest(report(*noble, *server, *jammy), "https://x").text
+    assert "- mariadb 1:10.11.13-0ubuntu0.24.04.1 (Ubuntu Linux 24.04) · 2 packages\n" in grouped
+    assert "- mariadb-common 1:10.6.22-0ubuntu0.22.04.1 (Ubuntu Linux 22.04)\n" in grouped
+
+
+def test_a_p1_mail_about_one_product_names_it_and_its_vulnerabilities() -> None:
+    """The subject counts vulnerabilities, not the findings on each of the product's entries."""
+    first = [chrome(software, 1, f"15{software}.0.1.2", priority="P1") for software in (1, 2, 3)]
+    one = render_alert(Report(SCOPE, None, UNTIL, first, {"P1": 3}), "https://x")
+    assert one.subject == "P1 in BGA: CVE-2026-14811 in Google Chrome"
+    assert "- Google Chrome (Microsoft Windows 11) · 3 software entries, 3 versions\n  CVE-2026-14811 · " in one.text
+    assert "\n  https://x/findings?site=bga&q=Google+Chrome\n" in one.text
+    second = [chrome(software, 2, f"15{software}.0.1.2", priority="P1") for software in (1, 2, 3)]
+    two = render_alert(Report(SCOPE, None, UNTIL, [*first, *second], {"P1": 6}), "https://x")
+    assert two.subject == "P1 in BGA: 2 vulnerabilities in Google Chrome"
+
+
+def test_the_limit_of_a_mail_counts_the_entries_it_lists(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(reports, "MAX_SOFTWARE", 1)
+    browsers = [chrome(software, n, f"15{software}.0.1.2") for software in range(1, 9) for n in (1, 2)]
+    text = render_digest(report(*browsers, kernel_cve(1, "P2")), "https://x").text
+    assert "- Google Chrome (Microsoft Windows 11) · 8 software entries, 8 versions\n" in text
+    assert "1 more software entry in the radar: https://x/findings?site=bga" in text
 
 
 def test_the_links_of_a_p1_mail_show_the_news_since_its_first() -> None:

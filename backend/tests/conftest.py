@@ -16,6 +16,7 @@ from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import httpx
 import psycopg
@@ -29,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from bgk_vuln_radar.core.db import create_engine, create_sessionmaker
 from bgk_vuln_radar.core.settings import Settings
+from bgk_vuln_radar.matching import engine as matching
 
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 APP_ROLE = "radar_app_test"
@@ -43,6 +45,59 @@ if os.environ.get("HYPOTHESIS_DATABASE_DIR"):
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption("--live", action="store_true", help="also run tests against the real upstream feeds")
+
+
+#: The test files that run a matching. Their tests run twice: with a site's software in one batch, as the
+#: small sites of the tests always are, and with every entry in a batch of its own. What a matching finds,
+#: resolves and reports as news must not depend on how the site was cut (``matching/engine.py``).
+MATCHING_TESTS = frozenset(
+    {
+        "test_added_software",
+        "test_bsi_wid",
+        "test_euvd_and_nuclei",
+        "test_exploitdb",
+        "test_findings_api",
+        "test_findings_by_software",
+        "test_identity_resolution",
+        "test_inventory_api",
+        "test_mail",
+        "test_matching",
+        "test_metasploit_and_blog",
+        "test_msrc",
+        "test_nvd_data",
+        "test_radar",
+        "test_rapid7_coverage",
+        "test_rapid7_gaps",
+        "test_rapid7_import",
+        "test_teams",
+        "test_triage",
+    }
+)
+
+
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+    if metafunc.module.__name__.rpartition(".")[2] in MATCHING_TESTS:
+        metafunc.parametrize("batches", ["site", "entry"], indirect=True, ids=["one batch", "a batch per entry"])
+
+
+@pytest.fixture(autouse=True)
+def batches(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """How the matching cuts a site's software into batches (``MATCHING_TESTS``)."""
+    if getattr(request, "param", "site") == "entry":
+        monkeypatch.setattr(matching, "_BATCH_ENTRIES", 1)
+
+
+class Recorded:
+    """Stands in for a module's ``log``: keeps what was logged as (level, event, fields)."""
+
+    def __init__(self) -> None:
+        self.events: list[tuple[str, str, dict[str, Any]]] = []
+
+    def __getattr__(self, level: str) -> Callable[..., None]:
+        def record(event: str, **fields: Any) -> None:
+            self.events.append((level, event, fields))
+
+        return record
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

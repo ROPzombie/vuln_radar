@@ -16,6 +16,40 @@ export const MAIL_LANGUAGES: { value: Language; label: string }[] = [
   { value: "de", label: "Deutsch" },
 ];
 
+/** "7-18" as the hours of a day: "07:00–18:00". */
+export function mailHours(hours: string): string {
+  const [from = "7", to = "18"] = hours.split("-");
+  return `${from.padStart(2, "0")}:00–${to.padStart(2, "0")}:00`;
+}
+
+/** The mail about today's announcements of the News page as the caller would get it, were they all new. */
+export function NewsMailPreview(): JSX.Element {
+  const preview = useQuery({
+    queryKey: ["me", "mail", "news", "preview"],
+    queryFn: async () => unwrap(await api.GET("/api/me/mail/news/preview", { params: { query: { hours: 24 } } })),
+  });
+  return (
+    <Stack gap="xs">
+      <QueryState isPending={preview.isPending} error={preview.error} />
+      {preview.data && preview.data.news === 0 && (
+        <Text size="sm" c="dimmed">
+          No announcement in the last 24 hours that your mail would hold.
+        </Text>
+      )}
+      {preview.data && preview.data.news > 0 && (
+        <>
+          <Text size="sm" fw={600} className="plain-text">
+            {preview.data.subject}
+          </Text>
+          <Code block className="plain-text">
+            {preview.data.text}
+          </Code>
+        </>
+      )}
+    </Stack>
+  );
+}
+
 /** The digest of a site or team as it would go out now. */
 export function DigestPreview({ site, team }: { site: string; team: string | null }): JSX.Element {
   const preview = useQuery({
@@ -66,7 +100,14 @@ export function MailSettings(): JSX.Element {
       void queryClient.invalidateQueries({ queryKey: ["sites"], predicate: (q) => q.queryKey.includes("preview") });
     },
   });
+  const news = useMutation({
+    mutationFn: async (wanted: boolean) => unwrap(await api.PUT("/api/me/mail/news", { body: { news: wanted } })),
+    onSuccess: (data) => {
+      queryClient.setQueryData(MAIL_QUERY, data);
+    },
+  });
   const [previewing, setPreviewing] = useState<Scope | null>(null);
+  const [previewingNews, setPreviewingNews] = useState(false);
 
   const set = (scope: Scope, change: Partial<Pick<Scope, "digest" | "alerts">>): void => {
     choose.mutate({ site: scope.site, team: scope.team, digest: scope.digest, alerts: scope.alerts, ...change });
@@ -75,9 +116,9 @@ export function MailSettings(): JSX.Element {
   return (
     <Stack gap="sm">
       <Text size="sm">
-        Off unless you switch it on. The digest goes out on weekdays at 07:00 with the news since the last one
-        (Monday&apos;s covers the weekend); a P1 mail as soon as the radar finds an exploited vulnerability in the
-        software.
+        Digest werktags 07:00 Uhr. P1 E-Mails sobald neue Befunde im R7Radar auftauchen. Security News werktags{" "}
+        {mailHours(settings.data?.news_hours ?? "7-18")} Uhr, sobald drei Seiten über eine CVE berichten oder das BSI
+        warnt.
       </Text>
       <QueryState isPending={settings.isPending} error={settings.error} />
       {settings.data && !settings.data.email && (
@@ -109,9 +150,31 @@ export function MailSettings(): JSX.Element {
           />
         </Group>
       )}
-      {(choose.error ?? language.error) && (
+      {settings.data && (
+        <Group gap="sm">
+          <Switch
+            label="Security news"
+            checked={settings.data.news}
+            disabled={news.isPending}
+            onChange={(event) => {
+              news.mutate(event.currentTarget.checked);
+            }}
+          />
+          <Button
+            size="xs"
+            variant="subtle"
+            leftSection={<IconEye size={14} />}
+            onClick={() => {
+              setPreviewingNews(true);
+            }}
+          >
+            Preview
+          </Button>
+        </Group>
+      )}
+      {(choose.error ?? language.error ?? news.error) && (
         <Alert variant="light" color="red">
-          {(choose.error ?? language.error)?.message}
+          {(choose.error ?? language.error ?? news.error)?.message}
         </Alert>
       )}
       {settings.data && settings.data.scopes.length === 0 && (
@@ -192,6 +255,16 @@ export function MailSettings(): JSX.Element {
         size="xl"
       >
         {previewing && <DigestPreview site={previewing.site} team={previewing.team} />}
+      </Modal>
+      <Modal
+        opened={previewingNews}
+        onClose={() => {
+          setPreviewingNews(false);
+        }}
+        title="The security news mail, as today's announcements would look in it"
+        size="xl"
+      >
+        {previewingNews && <NewsMailPreview />}
       </Modal>
     </Stack>
   );

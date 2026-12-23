@@ -28,6 +28,10 @@ class MailSettingsOut(ResponseModel):
     language: MailLanguage
     #: Every site and team the caller may get mail for, with their choice.
     scopes: list[MailScopeOut]
+    #: The mail about new announcements of the News page: wanted or not.
+    news: bool = False
+    #: When that mail goes out, weekdays in German time: ``7-18`` is from 07:00 up to 18:00.
+    news_hours: str = "7-18"
 
 
 class MailChoice(RequestModel):
@@ -42,6 +46,11 @@ class MailChoice(RequestModel):
 
 class MailLanguageChoice(RequestModel):
     language: MailLanguage
+
+
+class NewsMailChoice(RequestModel):
+    #: The mail about new announcements of the News page, to the caller's address.
+    news: bool
 
 
 class MailPreviewOut(ResponseModel):

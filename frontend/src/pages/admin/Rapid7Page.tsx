@@ -140,13 +140,7 @@ export function Rapid7Page(): JSX.Element {
       )}
       <Stack gap="xs">
         <Group justify="space-between" align="flex-end">
-          <Stack gap={2}>
-            <Title order={4}>Asset groups</Title>
-            <Text size="sm" c="dimmed">
-              Groups that stand for an exposure decide the exposure of their machines&apos; software (the most exposed
-              one wins); it takes effect at the next import.
-            </Text>
-          </Stack>
+          <Title order={4}>Asset groups</Title>
           <TextInput
             placeholder="Filter"
             leftSection={<IconSearch size={14} />}

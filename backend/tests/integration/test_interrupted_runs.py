@@ -1,4 +1,5 @@
-"""Runs whose worker died: the source is freed, the run marked and counted; their jobs go back to the queue."""
+"""Runs whose worker died: the source is freed, the run marked and counted; their jobs go back to the queue,
+a few times."""
 
 from __future__ import annotations
 
@@ -19,9 +20,10 @@ from bgk_vuln_radar.sources.base import Connector, FeedRecord, FetchContext, Rec
 from bgk_vuln_radar.sources.http import FeedHTTPError
 from bgk_vuln_radar.sources.kev import CisaKev
 from bgk_vuln_radar.sources.runner import INTERRUPTED, RunSummary, run_connector
-from bgk_vuln_radar.worker.app import WorkerResources, build_app
+from bgk_vuln_radar.worker import app as worker
+from bgk_vuln_radar.worker.app import MATCH_REQUEUES, MAX_REQUEUES, TASK_MATCH, WorkerResources, build_app
 
-from conftest import FIXTURES, login
+from conftest import FIXTURES, Recorded, login
 
 pytestmark = pytest.mark.db
 
@@ -114,16 +116,33 @@ async def test_every_stored_batch_renews_the_lease(
 
 
 async def add_job(
-    db: AsyncSession, queue: str, task: str, lock: str, args: dict[str, str], status: str, worker: int | None
+    db: AsyncSession,
+    queue: str,
+    task: str,
+    lock: str,
+    args: dict[str, str],
+    status: str,
+    worker: int | None,
+    *,
+    attempts: int = 0,
 ) -> int:
     job_id: int = (
         await db.execute(
             text(
-                "INSERT INTO procrastinate_jobs (queue_name, task_name, lock, queueing_lock, args, status, worker_id) "
+                "INSERT INTO procrastinate_jobs "
+                "(queue_name, task_name, lock, queueing_lock, args, status, worker_id, attempts) "
                 "VALUES (:queue, :task, :lock, :lock, CAST(:args AS jsonb), "
-                "CAST(:status AS procrastinate_job_status), :worker) RETURNING id"
+                "CAST(:status AS procrastinate_job_status), :worker, :attempts) RETURNING id"
             ),
-            {"queue": queue, "task": task, "lock": lock, "args": json.dumps(args), "status": status, "worker": worker},
+            {
+                "queue": queue,
+                "task": task,
+                "lock": lock,
+                "args": json.dumps(args),
+                "status": status,
+                "worker": worker,
+                "attempts": attempts,
+            },
         )
     ).scalar_one()
     return job_id
@@ -174,6 +193,94 @@ async def test_jobs_of_a_dead_worker_go_back_to_the_queue(
     assert state is not None and state.lease_until is None
     assert (state.consecutive_failures, state.last_error) == (1, INTERRUPTED)
     assert run is not None and (run.status, run.message) == ("failed", INTERRUPTED)
+
+
+async def die_again(db: AsyncSession, job_id: int) -> None:
+    """The job was taken by another worker, which died in its middle too."""
+    await db.execute(
+        text("UPDATE procrastinate_jobs SET status = 'doing', worker_id = :worker WHERE id = :id"),
+        {"worker": await dead_worker(db), "id": job_id},
+    )
+    await db.commit()
+
+
+async def test_a_matching_that_kills_its_worker_each_time_is_given_up(
+    engine: AsyncEngine,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """2026-12-09: the matching of one site needed more memory than the worker had, and was queued again
+    308 times in nine days. A site's matching goes behind the ones that wait, and is given up the third time."""
+    log = Recorded()
+    monkeypatch.setattr(worker, "log", log)
+    site = {"site": "5b0c8b0e-6f0f-4f0e-9c59-0d1c1b9f7a10"}
+    async with sessionmaker() as db:
+        job = await add_job(db, "match", TASK_MATCH, "match", site, "doing", await dead_worker(db))
+        await db.commit()
+    seen = []
+    for _ in range(MATCH_REQUEUES + 1):
+        await recover(engine, sessionmaker, settings)
+        async with sessionmaker() as db:
+            row = await db.execute(
+                text("SELECT status, priority, attempts FROM procrastinate_jobs WHERE id = :id"), {"id": job}
+            )
+            seen.append(tuple(row.one()))
+            if seen[-1][0] == "todo":
+                await die_again(db, job)
+    assert seen == [("todo", -1, 1), ("todo", -2, 2), ("failed", -2, 3)]  # attempts: the times it ran
+    assert [(level, event) for level, event, _ in log.events] == [
+        ("warning", "job.stalled"),
+        ("warning", "job.stalled"),
+        ("error", "job.abandoned"),
+    ]
+    assert log.events[-1][2] == {
+        "job_id": job,
+        "task": TASK_MATCH,
+        "args": site,
+        "died": 3,
+        "hint": "its worker died every time it ran: out of memory? (DEPLOYMENT.md, Troubleshooting)",
+    }
+    await recover(engine, sessionmaker, settings)  # a job given up is left alone
+    assert len(log.events) == 3
+
+
+async def test_the_jobs_that_died_beside_it_get_more_tries(
+    engine: AsyncEngine,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A normalisation or an import that ran in the worker a matching killed is not the reason: it keeps its
+    place in the queue, and is given up much later."""
+    log = Recorded()
+    monkeypatch.setattr(worker, "log", log)
+    async with sessionmaker() as db:
+        job = await add_job(
+            db,
+            "match",
+            "radar.normalize",
+            "normalize:epss",
+            {"source": "epss"},
+            "doing",
+            await dead_worker(db),
+            attempts=MAX_REQUEUES - 1,
+        )
+        await db.commit()
+    await recover(engine, sessionmaker, settings)
+    async with sessionmaker() as db:
+        row = await db.execute(
+            text("SELECT status, priority, attempts FROM procrastinate_jobs WHERE id = :id"), {"id": job}
+        )
+        assert tuple(row.one()) == ("todo", 0, MAX_REQUEUES)
+        await die_again(db, job)
+    await recover(engine, sessionmaker, settings)
+    async with sessionmaker() as db:
+        assert await db.scalar(text("SELECT status FROM procrastinate_jobs WHERE id = :id"), {"id": job}) == "failed"
+    assert [(event, fields.get("died")) for _, event, fields in log.events] == [
+        ("job.stalled", None),
+        ("job.abandoned", MAX_REQUEUES + 1),
+    ]
 
 
 async def test_a_run_started_since_keeps_the_source(

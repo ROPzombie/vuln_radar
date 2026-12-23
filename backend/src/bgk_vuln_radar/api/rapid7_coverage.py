@@ -42,7 +42,9 @@ from bgk_vuln_radar.schemas.vulnerabilities import ExploitOut, Rapid7CheckOut, R
 from bgk_vuln_radar.sources.rapid7_content import FEED
 
 MAX_CHECKS = 50
-_CHECKED = exists().where(Rapid7VulnerabilityCve.cve_id == Finding.vuln_id)
+#: Stored on the finding by the matching (migration 0024), as is the site-level detection; lookups
+#: per row made the summary of a large site slow.
+_CHECKED = Finding.rapid7_checks.is_(True)
 
 
 async def content_loaded(db: AsyncSession) -> bool:
@@ -54,7 +56,7 @@ async def content_loaded(db: AsyncSession) -> bool:
 def detected(team_ids: list[uuid.UUID] | None) -> ColumnElement[bool]:
     """Whether InsightVM found the finding's CVE: on the site's machines, or on those of ``team_ids``."""
     if team_ids is None:
-        return exists().where(Rapid7Detection.site_id == Finding.site_id, Rapid7Detection.cve_id == Finding.vuln_id)
+        return Finding.detected.is_(True)
     return exists().where(
         Rapid7DetectionTeam.site_id == Finding.site_id,
         Rapid7DetectionTeam.cve_id == Finding.vuln_id,

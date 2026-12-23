@@ -111,3 +111,39 @@ def test_httpx_does_not_log_request_urls() -> None:
     configure_logging("INFO", json=False)
     assert not logging.getLogger("httpx").isEnabledFor(logging.INFO)
     assert logging.getLogger("httpx").isEnabledFor(logging.WARNING)
+
+
+def test_nul_in_the_query_string_or_path_is_refused_before_the_database() -> None:
+    from starlette.applications import Starlette
+    from starlette.requests import Request
+    from starlette.responses import PlainTextResponse
+    from starlette.routing import Route
+    from starlette.testclient import TestClient
+
+    from bgk_vuln_radar.api.middleware import NoNulMiddleware
+
+    def search(request: Request) -> PlainTextResponse:
+        return PlainTextResponse(request.query_params.get("q", ""))
+
+    app = Starlette(routes=[Route("/search", search)])
+    app.add_middleware(NoNulMiddleware)
+    client = TestClient(app)
+    assert client.get("/search", params={"q": "netscaler"}).text == "netscaler"
+    assert client.get("/search?q=%27%22%00%3Cscript%3E").status_code == 400
+    assert client.get("/sea%00rch").status_code == 400
+
+
+def test_nul_in_a_request_body_is_a_validation_error() -> None:
+    from pydantic import ValidationError
+
+    from bgk_vuln_radar.schemas.common import RequestModel
+
+    class Body(RequestModel):
+        name: str
+        tags: list[str]
+
+    assert Body.model_validate({"name": "ok", "tags": ["a"]}).name == "ok"
+    with pytest.raises(ValidationError, match="NUL"):
+        Body.model_validate({"name": "a\x00b", "tags": []})
+    with pytest.raises(ValidationError, match="NUL"):
+        Body.model_validate({"name": "ok", "tags": ["a\x00"]})

@@ -166,6 +166,31 @@ def _beyond_all(installed: str, intervals: list[dict[str, str]]) -> bool:
     return named
 
 
+def _line_length(version: str) -> int:
+    """How many leading numbers name a version line: ``8.2`` and ``8.2.0`` two, ``0`` none."""
+    numbers = [int(n) for n in _NUMBERS.findall(version)]
+    while numbers and numbers[-1] == 0:
+        numbers.pop()
+    return len(numbers)
+
+
+def _fixed_in_line(installed: str, intervals: list[dict[str, str]]) -> str | None:
+    """The fix of the installed version's own line, where the record lists that line as affected up to a
+    fix and ``installed`` is at or past it. PHP's records (CVE-2024-4577) list "8.1.*" below 8.1.29, "8.2.*"
+    below 8.2.20 and "8.3.*" below 8.3.8 with the default "affected": the default is meant for the lines
+    they do not name, not for 8.2.35."""
+    for interval in intervals:
+        introduced, fixed = interval.get("introduced"), interval.get("fixed")
+        if interval.get("status", AFFECTED) != AFFECTED or not introduced or not fixed:
+            continue
+        if _common_prefix(installed, introduced) < _line_length(introduced):
+            continue
+        order = compare(installed, fixed, interval.get("scheme", "generic"))
+        if order is not None and order >= 0:
+            return fixed
+    return None
+
+
 def _next_fix(installed: str, intervals: list[dict[str, str]]) -> str | None:
     """The fix of ``installed`` among the unaffected versions above it: on its own line (most leading numbers
     in common), else the one open towards newer versions, else the nearest."""
@@ -217,6 +242,8 @@ def evaluate_cve(installed: str, statement: Statement) -> Outcome:
     if default == AFFECTED:
         if _beyond_all(installed, statement.ranges):
             return Outcome(NOT_AFFECTED, clean, {"note": "newer than every version the record lists"})
+        if (fix := _fixed_in_line(installed, statement.ranges)) is not None:
+            return Outcome(NOT_AFFECTED, clean, {"note": f"at or past the fix of its version line, {fix}"})
         if fixes_only and statement.default_status is None:
             note = "the record lists only the versions that fix it"
         elif statement.ranges:

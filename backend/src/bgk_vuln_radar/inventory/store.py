@@ -6,6 +6,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Mapping
 from datetime import datetime
+from typing import Any
 
 import structlog
 from sqlalchemy import delete, insert, select, update
@@ -28,6 +29,7 @@ from bgk_vuln_radar.models import (
     TeamRapid7Group,
 )
 from bgk_vuln_radar.models.base import new_id
+from bgk_vuln_radar.normalize.ranges import natural_key
 
 log = structlog.get_logger(__name__)
 
@@ -146,6 +148,7 @@ async def store_stack(
             Software.product,
             Software.version,
             Software.platform,
+            Software.exposure,
             Software.is_os,
         ).where(Software.source_id == source.id)
     )
@@ -153,11 +156,17 @@ async def store_stack(
     seen = {entry.key for entry in stack.entries.values()}
     # Entries the import no longer has, by what they are but their exposure: their software may have moved.
     vacated: dict[tuple[object, ...], list[str]] = defaultdict(list)
+    # The same, by what they are but their version: the same product on the same platform and exposure
+    # with another version is the same software, updated (the newest old version first).
+    outdated: dict[tuple[object, ...], list[Any]] = defaultdict(list)
     for row in existing.values():
         if row.key not in seen:
             vacated[(row.vendor, row.product, row.version, row.platform, row.is_os)].append(row.key)
+            outdated[(row.vendor, row.product, row.platform, row.exposure, row.is_os)].append(row)
+    for candidates in outdated.values():
+        candidates.sort(key=lambda row: natural_key(row.version), reverse=True)
     known = {(row.vendor, row.product, row.version, row.platform, row.is_os) for row in existing.values()}
-    inserts, updates, moves, ids = [], [], [], {}
+    inserts, updates, moves, replaced, ids = [], [], [], [], {}
     # Where the machines of one entry now have two exposures, the larger part keeps the entry.
     for entry in sorted(stack.entries.values(), key=lambda entry: -len(entry.machines)):
         key, what = entry.key, (entry.vendor, entry.product, entry.version, entry.platform, entry.is_os)
@@ -170,14 +179,30 @@ async def store_stack(
             "last_seen": now,
             "missing_runs": 0,
         }
+        line = (entry.vendor, entry.product, entry.platform, entry.exposure, entry.is_os)
         if key in existing:
             ids[key] = existing[key].id
             updates.append({"id": existing[key].id, **values})
-        elif vacated.get(what):
-            moved = existing.pop(vacated[what].pop(0))
+        elif moved_keys := [k for k in vacated.get(what, []) if k in existing]:
+            moved = existing.pop(moved_keys[0])
             ids[key] = moved.id
             changed = now if remapped else None
             moves.append({"id": moved.id, "key": key, "exposure": entry.exposure, "changed_at": changed, **values})
+        elif old_rows := [row for row in outdated.get(line, []) if row.key in existing]:
+            # Updated (or downgraded): the entry keeps its row and its findings with their triage; the
+            # matching after the import resolves the findings the new version is not affected by.
+            old = existing.pop(old_rows[0].key)
+            ids[key] = old.id
+            replaced.append(
+                {
+                    "id": old.id,
+                    "key": key,
+                    "version": entry.version,
+                    "replaced_version": old.version,
+                    "replaced_at": now,
+                    **values,
+                }
+            )
         else:
             ids[key] = new_id()
             inserts.append(
@@ -209,11 +234,13 @@ async def store_stack(
             missing.append({"id": row.id, "missing_runs": row.missing_runs + 1})
     if inserts:
         await db.execute(insert(Software), inserts)
-    for batch in (updates, moves, missing):  # by primary key; one statement shape per batch
+    for batch in (updates, moves, replaced, missing):  # by primary key; one statement shape per batch
         if batch:
             await db.execute(update(Software), batch)
     if moves:
         log.info("rapid7.exposure_moved", site_id=str(site_id), entries=len(moves), remapped=remapped)
+    if replaced:
+        log.info("rapid7.version_changed", site_id=str(site_id), entries=len(replaced))
     if gone:
         await db.execute(delete(Software).where(Software.id.in_(gone)))
 
@@ -234,6 +261,7 @@ async def store_stack(
     record.entries = len(stack.entries)
     record.added = len(inserts)
     record.removed = len(gone)
+    record.replaced = len(replaced)
     record.missing = len(missing)
     db.add(record)
     return record

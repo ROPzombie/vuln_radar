@@ -309,3 +309,50 @@ async def test_before_the_content_loads_coverage_is_unknown(
     summary = (await client.get("/api/sites/bgk/findings/summary")).json()
     assert (summary["no_check"], summary["rapid7_loaded"]) == (0, False)
     assert (await client.get("/api/sites/bgk/findings", params={"rapid7": "no_check"})).json()["items"] == []
+
+
+async def test_the_matching_stores_kev_detection_and_check_on_each_finding(
+    sessionmaker: async_sessionmaker[AsyncSession], settings: Settings
+) -> None:
+    """The pages count and filter by three facts stored on the finding (migration 0024); the matching
+    writes them and keeps them current, so they always equal what a lookup would say."""
+    from sqlalchemy import delete, exists, text
+
+    from bgk_vuln_radar.models import KevEntry, Rapid7Detection, Rapid7VulnerabilityCve, Site
+
+    await scenario(sessionmaker, settings)
+
+    async def truth() -> dict[tuple[str, str], tuple[bool, bool, bool]]:
+        async with sessionmaker() as db:
+            rows = await db.execute(
+                select(
+                    Finding.product,
+                    Finding.vuln_id,
+                    exists().where(KevEntry.cve_id == Finding.vuln_id),
+                    exists().where(
+                        Rapid7Detection.site_id == Finding.site_id, Rapid7Detection.cve_id == Finding.vuln_id
+                    ),
+                    exists().where(Rapid7VulnerabilityCve.cve_id == Finding.vuln_id),
+                )
+            )
+            return {(p, v): (kev, det, chk) for p, v, kev, det, chk in rows}
+
+    stored = {k: (f.in_kev, f.detected, f.rapid7_checks) for k, f in (await findings(sessionmaker)).items()}
+    assert stored == await truth()
+    assert stored[("openssh-client", "CVE-2024-6387")][1:] == (True, True)  # detected, with a check
+    assert stored[("kernel-uek-core", "CVE-2026-1002")] == (False, False, False)
+
+    # KEV lists a CVE and InsightVM's detections of the site go: the next matching writes both.
+    product, cve = next(key for key, (kev, _, check) in sorted(stored.items()) if not kev and check)
+    async with sessionmaker() as db:
+        bgk = await db.scalar(select(Site.id).where(Site.slug == "bgk"))
+        db.add(KevEntry(cve_id=cve, vendor="", product=product, name=""))
+        await db.execute(delete(Rapid7Detection).where(Rapid7Detection.site_id == bgk))
+        await db.execute(text("DELETE FROM rapid7_detection_team"))
+        await db.commit()
+    assert bgk is not None
+    await match_site(sessionmaker, bgk)
+    stored = {k: (f.in_kev, f.detected, f.rapid7_checks) for k, f in (await findings(sessionmaker)).items()}
+    assert stored == await truth()
+    assert stored[(product, cve)] == (True, False, True)
+    assert not any(det for _, det, _ in stored.values())

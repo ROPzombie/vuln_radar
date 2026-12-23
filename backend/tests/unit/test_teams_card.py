@@ -89,6 +89,17 @@ def test_a_digest_card_counts_and_lists_by_priority_within_the_size() -> None:
     assert len(json.dumps(card("alert", huge, "https://radar.example"))) <= MAX_BYTES
 
 
+def test_a_card_names_a_product_once_for_its_software_entries() -> None:
+    items = [item(cve, version=version) for version in ("1.0", "1.1", "1.2") for cve in ("CVE-2026-1", "CVE-2026-2")]
+    texts = body(card("alert", Report(SCOPE, None, UNTIL, items, {"P1": 6}, []), "https://radar.example"))
+    assert texts[0] == "BG Alpha: 6 new P1 findings"
+    assert texts[4] == (
+        "**Widget (Ubuntu Linux 24.04)** · 2 CVEs · update to 2.0 · 3 software entries, 3 versions"
+        " — [open](https://radar.example/findings?site=bga&q=Widget)"
+    )
+    assert len(texts) == 6
+
+
 def test_the_webhook_setting() -> None:
     settings = make_settings(database_url="postgresql+psycopg://x:y@localhost/none")
     assert ready(settings) == "no Teams webhook is configured (RADAR_TEAMS_WEBHOOK_FILE)"

@@ -1,5 +1,5 @@
 {#- A P1 mail as HTML; everything printed is escaped. The wording is in words.<language>.j2. -#}
-{% import "words." ~ language ~ ".j2" as w %}
+{% import "words." ~ language ~ ".html.j2" as w %}
 <!doctype html>
 <html lang="{{ language }}">
 <body style="font-family:Arial,Helvetica,sans-serif;color:#212529">

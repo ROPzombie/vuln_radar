@@ -1,4 +1,4 @@
-import { Alert, Button, Divider, Paper, PasswordInput, Stack, Text, TextInput, Title } from "@mantine/core";
+import { Alert, Button, Divider, Paper, PasswordInput, Stack, TextInput, Title } from "@mantine/core";
 import { IconLogin, IconRadar } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
@@ -54,9 +54,6 @@ export function LoginPage(props: { next?: string | undefined; error?: string | u
           <Stack gap={4} align="center">
             <IconRadar size={40} stroke={1.4} color="var(--mantine-color-blue-6)" />
             <Title order={3}>bgk-vuln-radar</Title>
-            <Text size="sm" c="dimmed">
-              Vulnerability radar for the BGK IT software inventory
-            </Text>
           </Stack>
 
           {errorText && (
@@ -128,9 +125,6 @@ export function LoginPage(props: { next?: string | undefined; error?: string | u
                   <Button type="submit" variant={config.data.oidc ? "default" : "filled"} loading={login.isPending}>
                     Sign in
                   </Button>
-                  <Text size="xs" c="dimmed" ta="center">
-                    No account yet, or lost your authenticator? Ask an admin for a setup link.
-                  </Text>
                 </Stack>
               </form>
             </>

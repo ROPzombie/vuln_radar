@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, String, Text, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from bgk_vuln_radar.models.base import Base, new_id, utcnow
@@ -47,6 +47,8 @@ class AppUser(Base):
     email: Mapped[str | None] = mapped_column(String(320))
     #: The language of the mails the user asked for: ``en`` or ``de``.
     mail_language: Mapped[str] = mapped_column(String(2), default="en", server_default="en")
+    #: The user asked for the mail about new announcements of the news board (``notify/news.py``).
+    news_mail: Mapped[bool] = mapped_column(default=False, server_default=false())
     is_admin: Mapped[bool] = mapped_column(default=False)
     is_active: Mapped[bool] = mapped_column(default=True)
 

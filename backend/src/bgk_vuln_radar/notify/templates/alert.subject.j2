@@ -1,9 +1,10 @@
 {#- The subject of a P1 mail; one line. The wording is in words.<language>.j2. -#}
 {% import "words." ~ language ~ ".j2" as w %}
-{% if count == 1 %}
-P1 in {{ scope.title }}: {{ first.vuln_id }} in {{ first.product }}
-{% elif software_entries == 1 %}
-P1 in {{ scope.title }}: {{ w.vulnerabilities(count) }} in {{ first.product }}
+{#- One entry: its vulnerability, or how many it has (count counts findings: one CVE on a
+    product's 91 software entries is 91 of them). -#}
+{% if software_entries == 1 %}
+{% set entry = sections[0].entries[0] %}
+P1 in {{ scope.title }}: {{ entry.findings[0].vuln_id if entry.count == 1 else w.vulnerabilities(entry.count) }} in {{ entry.product }}
 {% else %}
 P1 in {{ scope.title }}: {{ w.alert_many(count) }}
 {% endif %}

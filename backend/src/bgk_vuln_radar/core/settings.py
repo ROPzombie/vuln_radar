@@ -137,6 +137,9 @@ class Settings(BaseSettings):
     smtp_ca_file: Path | None = None
     #: Off only for a relay whose certificate cannot be checked; logged as a warning with each batch.
     smtp_verify_tls: bool = True
+    #: The name the relay's certificate is checked against, if not the host connected to: a relay reached
+    #: by its IP address whose certificate names its domain (``smtp.example.org`` for ``*.example.org``).
+    smtp_tls_hostname: str | None = None
     #: Only if the relay wants a login; the password comes from ``RADAR_SMTP_PASSWORD_FILE``.
     smtp_username: str | None = None
     smtp_password: SecretStr | None = None
@@ -144,6 +147,12 @@ class Settings(BaseSettings):
     mail_from: str | None = None
     #: Changed mail templates (the host's mail-templates folder); a file there replaces the radar's own.
     mail_templates_dir: Path | None = None
+    #: Whom a reader of the news mail asks to have it switched off: an address, named in the mail's last
+    #: line. Unset: the line says where the reader switches it off themselves.
+    mail_contact: str | None = None
+    #: When the mail about new announcements of the news board goes out, on weekdays in German time: from
+    #: this hour up to that one (``7-18``: 07:00 to 17:59). What comes up outside waits for the next of them.
+    news_mail_hours: str = "7-18"
     #: The webhook of a Teams channel's workflow (``RADAR_TEAMS_WEBHOOK_FILE``): P1 cards and the digest for every
     #: site go there (``notify/teams.py``); unset: no cards.
     teams_webhook: SecretStr | None = None
@@ -184,7 +193,9 @@ class Settings(BaseSettings):
         "smtp_ca_file",
         "smtp_username",
         "smtp_password",
+        "smtp_tls_hostname",
         "mail_from",
+        "mail_contact",
         "teams_webhook",
         mode="before",
     )
@@ -201,6 +212,15 @@ class Settings(BaseSettings):
         return SecretStr(value.get_secret_value().strip()) if value is not None else None
 
     # ``environment`` is declared first, so it is already in ``info.data`` here.
+    @field_validator("news_mail_hours", mode="before")
+    @classmethod
+    def _mail_hours(cls, value: object) -> object:
+        text = str(value or "").strip() or "7-18"  # docker compose passes an unset variable as ""
+        start, _, end = text.partition("-")
+        if not (start.isdigit() and end.isdigit() and 0 <= int(start) < int(end) <= 24):
+            raise ValueError("news_mail_hours is FROM-TO in hours of the day, e.g. 7-18")
+        return f"{int(start)}-{int(end)}"
+
     @field_validator("public_url", "host_origin")
     @classmethod
     def _public_origin(cls, value: str | None, info: ValidationInfo) -> str | None:

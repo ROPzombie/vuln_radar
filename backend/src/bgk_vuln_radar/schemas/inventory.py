@@ -96,6 +96,8 @@ class ImportOut(ResponseModel):
     entries: int
     added: int
     removed: int
+    #: Entries seen with another version of the same product: kept, with their findings.
+    replaced: int = 0
     missing: int
     message: str | None
     #: Who imported a list (none for Rapid7's imports).

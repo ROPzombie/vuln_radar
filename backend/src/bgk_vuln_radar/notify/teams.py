@@ -94,6 +94,9 @@ def _entry(entry: dict[str, Any], per_entry: int) -> list[dict[str, Any]]:
         about.append("no fix yet")
     if entry["packages"] > 1:
         about.append(f"{entry['packages']} packages")
+    if entry["covers"] > 1:
+        versions = f", {entry['versions']} versions" if entry["versions"] > 1 else ""
+        about.append(f"{entry['covers']} software entries{versions}")
     line = f"**{_md(entry['software'])}** · " + " · ".join(part for part in about if part)
     findings = entry["findings"][:per_entry]
     named = "; ".join(f"[{f['vuln_id']}]({f['link']}) {_md(f['reason'])}" for f in findings)

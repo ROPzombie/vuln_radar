@@ -13,6 +13,7 @@ import { Rapid7Posts } from "../components/Rapid7Posts";
 import { confidenceText, describeCoverage, displayVersion, PRIORITY_COLORS, RAPID7_STATES } from "../lib/findings";
 import { formatDateTime } from "../lib/format";
 import {
+  cweName,
   elsewhere,
   formatInterval,
   formatPercent,
@@ -137,7 +138,7 @@ function VulnerabilityView({ vuln }: { vuln: Vulnerability }): JSX.Element {
             vuln.assigner && `assigned by ${vuln.assigner}`,
             `published ${formatDateTime(vuln.published_at)}`,
             `updated ${formatDateTime(vuln.updated_at)}`,
-            vuln.cwes.length > 0 && vuln.cwes.join(", "),
+            vuln.cwes.length > 0 && vuln.cwes.map(cweName).join(", "),
             vuln.nvd_status && `NVD: ${vuln.nvd_status}`,
           ]
             .filter(Boolean)
@@ -318,9 +319,24 @@ function AdvisoryView({ advisory }: { advisory: Advisory }): JSX.Element {
       {advisory.products.length > 0 && (
         <Stack gap="xs">
           <Title order={4}>Products named with versions</Title>
-          <Text size="sm" className="plain-text">
-            {advisory.products.map((p) => [p.vendor, p.product].filter(Boolean).join(" ")).join(" · ")}
-          </Text>
+          <div className="table-scroll">
+            <Table striped verticalSpacing={4}>
+              <Table.Tbody>
+                {advisory.products.map((p) => (
+                  <Table.Tr key={`${p.vendor}\u0000${p.product}`}>
+                    <Table.Td>
+                      <Text size="sm" className="plain-text">
+                        {[p.vendor, p.product].filter(Boolean).join(" ")}
+                      </Text>
+                    </Table.Td>
+                    <Table.Td w={1}>
+                      <QuickAdd vendor={p.vendor} product={p.product} />
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </div>
         </Stack>
       )}
     </Stack>
@@ -333,6 +349,8 @@ function YourSoftware({ id }: { id: string }): JSX.Element {
     queryKey: ["vulnerabilities", id, "findings"],
     queryFn: async () =>
       unwrap(await api.GET("/api/vulnerabilities/{vuln_id}/findings", { params: { path: { vuln_id: id } } })),
+    // Software added from this page gets its findings when the site's matching has run, minutes later.
+    refetchInterval: 30_000,
   });
   const open = (findings.data ?? []).filter((f) => f.status !== "resolved");
   return (

@@ -1,0 +1,3 @@
+{#- The subject of the news mail; one line. The wording is in words.<language>.j2. -#}
+{% import "words." ~ language ~ ".j2" as w %}
+{{ w.news_subject(count, first) }}

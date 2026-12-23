@@ -79,6 +79,8 @@ them now, so they do not wait for the firewall); *later* for phases 2 and 3 of
 | `wid.cert-bund.de` | BSI CERT-Bund advisories (step 24) | now |
 | `gitlab.com` | Exploit-DB's list of exploits (`files_exploits.csv`, step 27) | now |
 | `api.msrc.microsoft.com` | Microsoft's Security Update Guide (step 25) | requested 2026-10-27 |
+| `www.heise.de`, `rss.golem.de`, `www.bsi.bund.de`, `www.bleepingcomputer.com`, `thehackernews.com`, `feeds.feedburner.com`, `www.theregister.com`, `isc.sans.edu` | The IT security press and BSI's notices for the News page (step 30); `wid.cert-bund.de` and `www.cisa.gov` are open already. `www.golem.de` was requested with them and is not contacted any more (golem.de's articles are not read): that rule can go | now (in place since 2026-11-26) |
+| `api.theregister.com` | The Register's feed: its address on `www.theregister.com` redirects there (step 30); until the rule is in place the feed is reported as a problem of the `news` run | to request (found 2026-11-26) |
 | `nvd.nist.gov` | NVD's yearly files | later |
 | `api.msrc.microsoft.com` | Microsoft's fixed builds per CVE | later |
 | the hosts of CSAF providers that get enabled (Red Hat, Siemens, ...) | Vendors' advisories | later |
@@ -102,6 +104,8 @@ are open there already.
 | `ghcr.io`, `pkg-containers.githubusercontent.com` | GitHub's container registry: the uv image |
 | `pypi.org`, `files.pythonhosted.org` | Python packages |
 | `registry.npmjs.org` | pnpm and the UI's packages |
+| `dl-cdn.alpinelinux.org` | Alpine's package index: the security updates of the proxy's and the database's image. Without it the build stops (`apk upgrade`: "Not continuing due to stale/unavailable repositories") |
+| `deb.debian.org`, HTTP (port 80) | Debian's package index: the security updates of the backend image. Without it the build goes on **without them**: `apt-get update` only warns |
 
 Notes for the network administrators:
 
@@ -447,11 +451,33 @@ docker compose up -d --wait
 shred -u radar.dump
 ```
 
+On a new host, start the stack once before restoring (`docker compose up -d --wait`): the first
+start creates the `radar_app` role and the schema, which the dump's grants and `--clean` need;
+`pg_restore` then prints nothing and exits 0, and the next `migrate` reports "schema up to date".
+Signed-in sessions are part of the dump, so people stay signed in across a restore.
+
+Rehearsed 2026-10-29 on a throwaway stack (`make smoke --keep`): `scripts/backup.sh` with a test
+key, then both restores, into the database the backup came from (after deleting its software and
+teams) and into a fresh volume; row counts and contents were identical to the state before the
+backup, the API answered with the old session, `check-schema` matched, and the app role could
+read and write.
+
 ## 11. Import the software from Rapid7
 
 Every day at 05:00 (Berlin time) the radar downloads the software of all machines from the
 Rapid7 Bulk Export, keeps each site's share and forgets the machines: no host name, IP
 address or machine ID is stored. A new site stays empty until it has asset groups.
+
+**Updates keep the entry** (built 2026-11-08, migration 0025): when an import no longer sees an
+entry but sees the same product on the same platform and exposure with another version, that
+is the same software, updated (or downgraded): the entry keeps its row, its teams, its findings
+and their triage. The matching after the import resolves the findings the new version is not
+affected by with "updated to <version>" and keeps the rest with status, justification and
+history; only a CVE that applies to the new version and did not apply to the old one is news.
+Before, an update resolved every finding as "software removed" and raised the ones still
+applying as news on a new entry, and the triage was lost. The import report counts these as
+*updated*; the entry remembers the version it replaced. Entries by hand already behaved this
+way, since a changed version keeps the entry.
 
 1. **Key.** Rapid7 allows exports only with an organisation key or a platform
    administrator's user key (insight.rapid7.com → Administration → API Key Management),
@@ -601,7 +627,8 @@ knows) shows as a problem of the run on the **Sources** page; the other releases
 
 The radar then matches every site's software against the vulnerability data: after each
 normalisation that changed something, after each Rapid7 import, and daily at 05:30 UTC as a
-safety net. A run for all sites takes seconds. Its results are the **Findings**: per site,
+safety net. Each site is matched by a job of its own, a batch of its software at a time
+(step 32): a small site takes seconds, the largest minutes. Its results are the **Findings**: per site,
 most urgent first (P1 to P4: KEV, EPSS, CVSS, exposure), with "why it matched" for each.
 **By software** shows them per software entry with the version to update to: an outdated
 Chrome has thousands of findings, which one update resolves; a click lists its findings.
@@ -638,6 +665,8 @@ What the matching does, in short (docs/PLAN.md, section 4, has the reasons):
   check. The same holds for other Microsoft software where Microsoft's records name no fixed
   build ("https://aka.ms/OfficeSecurityReleases" for Microsoft 365 Apps): those CVEs make
   *probable* findings for 60 days.
+- The browsers (Chrome, Edge, Firefox): their CVEs make findings for 60 days too, although
+  the records name the fixed versions (step 33).
 - **probable** means the product matches but its version cannot be decided: "might be
   affected, no fix yet", or a version less precise than the CVE record's, such as a Windows
   build line.
@@ -669,7 +698,8 @@ Findings page (with a filter, and the tiles "found by Rapid7" and "no Rapid7 che
   admins see the site's machines, team members their teams'.
 - **check available**: InsightVM can detect it and has not found it there.
 - **no check yet**: no Rapid7 check names the CVE. Here the radar's warning matters most:
-  until Rapid7 adds a check, it is the only one.
+  until Rapid7 adds a check, it is the only one. Admins see these CVEs of all sites in one
+  list (step 31).
 
 Two sources, both with the Rapid7 key of step 11:
 
@@ -828,7 +858,9 @@ What goes out:
   Oracle's Firefox update of 2026-10-26 (48 CVEs) is one entry per Firefox, not 48 lines each.
   The binary packages of one Ubuntu source package are one entry, each CVE once (MariaDB's nine
   packages: *mariadb … · 9 packages*); its link shows the findings of all of them (a chip
-  names the source package). The totals at the top still count findings, one per package.
+  names the source package). The software entries of one product that the same update settles
+  are one entry too (*Google Chrome · 91 software entries, 62 versions*, step 34). The totals
+  at the top still count findings, one per package and per software entry.
   P3 and P4 counted; resolved findings counted. No news: no mail.
 - **A P1 mail**, within minutes of the matching that finds it: a finding of a vulnerability in
   KEV or exploited (CISA SSVC), listed the same way. It is in the next digest too.
@@ -852,6 +884,13 @@ Set up, once the relay is there (the BGK mail ticket):
    of its certificate, if an internal CA issued it, into `secrets/smtp_ca` (both stay empty
    otherwise). Whoever runs the relay has to accept mail from dcvmcp01 (10.150.118.228) for
    the recipients' domains, from the sender in `MAIL_FROM`.
+
+   A relay reached by its IP address whose certificate names its domain (the BGK relay at
+   10.254.5.20 presents the wildcard certificate for `*.bg-kliniken.cloud`, issued by Sectigo)
+   fails the certificate check, because the IP is not in the certificate. Rather than switching
+   verification off, name the host the certificate is checked against: `SMTP_TLS_HOSTNAME=smtp.bg-kliniken.cloud`
+   (any name the certificate covers). The connection still goes to `SMTP_HOST`; the chain is
+   checked against the system's CAs as usual.
 
 2. Apply it:
 
@@ -889,11 +928,21 @@ needed (only the first time, if the folder did not exist yet: `docker compose up
 de`; a broken template is named there (and a digest that fails on it is logged under **Sites →
 Mail**). Templates are Jinja2, sandboxed; the HTML versions escape what they print.
 
+The HTML templates import the wording as `words.<language>.html.j2`, which is the file
+`words.<language>.j2` read as an HTML template (there is one file per language, also in
+`mail-templates/`). That is what escapes a value the wording inserts ("update to <version>", a
+site's name in the last line): until 2026-11-27 the HTML part of the digest and the P1 mail
+printed those as they came, and a fixed version comes from a feed. **A copy of `digest.html.j2`,
+`alert.html.j2` or `news.html.j2` in `mail-templates/` has to import that name too**; with the
+old line (`"words." ~ language ~ ".j2"`) it still works and still does not escape them.
+
 A copy keeps what the radar's file said when it was copied: compare it with the new one after
 an update (`diff mail-templates/words.de.j2 backend/src/bgk_vuln_radar/notify/templates/`).
 A copy of a `words` file made before 2026-10-27 lacks the words of the software entries
 (`vulnerabilities`, `update_to`, `no_fix`, `more`, `more_software`, before `alert_heading`);
-add them from the radar's file, or the preview names the first one missing.
+add them from the radar's file, or the preview names the first one missing. One made before
+2026-12-09 lacks `software_entries` (after `packages`): the mail then names a product without
+the number of its software entries (step 34).
 
 ```sh
 mkdir -p mail-templates
@@ -938,17 +987,25 @@ name and the time, and **Open** still lists it; set *not affected*: it moves to 
 The start page: the news of the last 24 hours, or 48 or 72 hours, or 7 days. That is, findings
 that are new, back again, raised to P1 or P2, or open again after an accepted risk ran out, by
 software entry, the most urgent first: the digest's view, live, without waiting for a mail.
+(Since 2026-12-09 the mails name a product once where the same update settles several of its
+software entries, step 34; the radar still lists each entry, with its teams and its triage.)
 What triage settled is left out. No migration, nothing to configure.
 
 - **Tiles** count the news by priority, in CISA KEV, on internet-facing or DMZ software (section
   11, exposure), with a public exploit, with a fix available or detected by Rapid7 now (section
   20), without a fix yet from the distribution (section 13), and that InsightVM cannot detect
   yet (no Rapid7 check names the CVE: the radar's own early warning); a tile narrows the list,
-  a second click shows all again. *Resolved* counts what resolved in the window. **By team**
-  counts each team's news.
+  a second click shows all again. *Resolved* counts what the radar resolved in the window (the
+  update is installed, the software is gone, the data changed). It narrows nothing, because the
+  list holds open findings only: since 2026-12-03 it leads to the Findings page with exactly
+  those findings (status *Resolved*, **Resolved since** the window's start, the team chosen;
+  the API's filter is `resolved_since`). **By team** counts each team's news.
 - **Each entry** shows the version to update to (with the distribution's advisory) or *no fix
   yet*, and its CVEs with what changed (*new*, *back again*, *raised from P3*, *risk acceptance
-  ran out*, *fix available*, *detected by Rapid7*). A CVE opens its panel, where an analyst
+  ran out*, *fix available*, *detected by Rapid7*). The five most urgent are listed, as in
+  the digest; **Show n more** opens the others (since 2026-12-09: an entry with hundreds of
+  CVEs had pushed the entries after it off the screen). The page holds 50 of an entry at most;
+  *all n of its news in Findings* leads to the rest. A CVE opens its panel, where an analyst
   triages it at once; what is settled leaves the radar. The packages of one Ubuntu source
   package are one entry (*9 packages*), as in the digest; each package's finding is triaged
   on its own.
@@ -957,7 +1014,8 @@ What triage settled is left out. No migration, nothing to configure.
   teams' software only. The feeds' state stays at the bottom.
 
 Check: the radar of the last 24 hours shows the news the digest preview shows (**E-mail
-notifications** → **Preview**), by software entry.
+notifications** → **Preview**), by software entry; the preview has one entry where the radar
+lists a product's entries one by one (step 34).
 
 ## 19. ENISA's EUVD and the Nuclei templates
 
@@ -1030,9 +1088,12 @@ by hand, or imported as a list from a CSV file (built 2026-10-27). The update br
   words typed, most CVEs first, built 2026-10-29); a chosen name fills the vendor too, so the
   entry is found by its CVEs instead of landing in the Mapping review.
 - **From a lookup or a finding** (built 2026-10-29): **Add to site** under each affected product
-  of a lookup result, and **Add to another site** in a finding's panel, open the same form with
+  of a CVE's lookup result and next to each product a BSI advisory names (the WID lookup,
+  section 24), and **Add to another site** in a finding's panel, open the same form with
   the names filled in (and the finding's version), with a site to choose if the caller adds
-  software in several. Shown only to people who may add software somewhere.
+  software in several. Shown only to people who may add software somewhere. The lookup's **Your
+  software** refreshes itself every half minute, so the new entry's finding appears there once
+  the matching has run, without reloading the page.
 - **Lists** (**Software** → **Import a list**): a CSV file (comma, semicolon or tab; UTF-8 or
   Windows/Excel), read in the browser: the server gets the rows, never the file. The columns are
   found by their headers (vendor/Hersteller, product/Produkt/Gerät, version/Firmware, platform,
@@ -1105,6 +1166,10 @@ and shows the advisory: BSI's title, rating and summary, the products it names w
 link to its page on BSI's portal, and its CVEs, each with the caller's open findings of it (the
 software they see, as the lookup of a CVE counts them), so a BSI mail answers "does it affect us?"
 in one step. A finding's panel links a BSI statement's advisory to the portal. No migration.
+
+The Lookup page names a CVE's weaknesses after their IDs ("CWE-787 Out-of-bounds Write"; built
+2026-11-08) from MITRE's catalogue, which ships with the UI (`scripts/cwe-names.py` refreshes it).
+A weakness is the kind of flaw (Schwachstelle); the CVE is the vulnerability (Verwundbarkeit).
 
 ## 25. Microsoft's Security Update Guide (MSRC)
 
@@ -1192,6 +1257,32 @@ SQL
 About 354 and up to 16 resolved findings, and few or no Mozilla findings left that NVD decided alone.
 An outdated Firefox's findings name a release (156) as the fix, not an ESR version.
 
+### Second spot-check, 2026-11-08
+
+64 open findings of the test site in five strata (confirmed P1/P2, confirmed P3/P4, probable,
+distro advisories, Microsoft), checked against the CVE records, the distributions' advisories and
+Ubuntu's tracker: 63 right. The probable rows were all Ubuntu packages the distribution lists as
+affected without a fix yet (or not yet triaged), which is what *probable* means. The one miss: PHP
+8.2.35 as a P1 for CVE-2024-4577, which PHP fixed in 8.2.20. PHP's record lists "8.1.*" below
+8.1.29, "8.2.*" below 8.2.20 and "8.3.*" below 8.3.8 and keeps the schema's default "affected"
+for everything else; the radar applied that default to 8.2.35. New rule: a version at or past
+the fix of its own version line is not affected, whatever the default says (the default still
+holds for lines the record does not name, such as an end-of-life 7.4). The next matching after
+the update resolves such findings with "no longer affected". Before and after:
+
+```sh
+docker compose exec -T db sh -c 'PGPASSWORD="$(cat /run/secrets/db_owner_password)" psql -q -h 127.0.0.1 -U radar_owner -d radar' <<'EOF'
+-- open findings that rest on a record's default "affected" (not all of them are wrong)
+SELECT f.priority, count(*) FROM finding f, jsonb_array_elements(f.evidence) e
+ WHERE f.status IN ('new', 'acknowledged', 'in_progress')
+   AND e->>'note' = 'not in a listed range; the record''s default is affected'
+ GROUP BY 1 ORDER BY 1;
+-- after the first matching of the update: how many it resolved
+SELECT count(*) FROM finding WHERE status = 'resolved' AND status_reason = 'no longer affected'
+   AND resolved_at > now() - interval '1 day';
+EOF
+```
+
 ## 27. Exploit-DB
 
 A feed of Exploit-DB's list of exploits (built 2026-10-29, once gitlab.com was let through). The
@@ -1243,7 +1334,8 @@ webhook serves every site; each card names its site. Decided: P1 cards and diges
 separate posts, one channel for all sites, in English.
 
 - **A P1 card**, within minutes of the matching that finds new P1 findings of a site, and
-  independent of the mails: how many, then each software entry with the version to update to,
+  independent of the mails: how many, then each software entry with the version to update to
+  (a product's entries together, as in the mails: step 34),
   up to three CVEs with why, and links into the radar. P1 events older than a day get no card
   (the digest has them); without a webhook they wait for one that long.
 - **A digest card**, Monday to Friday at 07:00: the news of each site since its last digest
@@ -1302,6 +1394,468 @@ Also in this update: **Sources** no longer flags "far fewer records than usual" 
 BSI WID and MSRC. Their first load walks thousands of records a run and later runs bring the
 day's changes; the flag is for feeds that deliver a full list each time (KEV, EPSS, Exploit-DB).
 
+## 29. The Findings page's counts: facts stored on the finding
+
+Built 2026-11-08 after the first look at `pg_stat_statements` in production: the summary behind
+the Findings page's tiles took 1.3 s on average for the site with 77,000 open findings, because
+three of its counts looked up every finding once in KEV, in InsightVM's detections and in
+InsightVM's checks. The update brings **migration 0024**: three columns on `finding` (`in_kev`,
+`detected`, `rapid7_checks`), filled by the migration from the tables as they are, and written by
+every matching from then on (also after a Rapid7 import, which queues a matching). The counts and
+the KEV and InsightVM filters read them; the team view's detections stay per team as before.
+Nothing to configure.
+
+Check, a day after the update (the statistics restart with the database container):
+
+```sh
+docker compose exec -T db sh -c 'PGPASSWORD="$(cat /run/secrets/db_owner_password)" psql -q -h 127.0.0.1 -U radar_owner -d radar' <<'EOF'
+SELECT calls, round(mean_exec_time)::int AS mean_ms, round(max_exec_time)::int AS max_ms
+  FROM monitoring.pg_stat_statements
+ WHERE query LIKE 'SELECT count(*) AS count_1, count(*) FILTER%' ORDER BY calls DESC LIMIT 3;
+EOF
+```
+
+Expected: a few tens of milliseconds where it was 500–1,300 before. The other heavy statements of
+that first look were pg_dump's (the backups) and the product-name rebuild after normalisations
+(5 s each, about 30 times a day). Since 2026-11-08 the worker rebuilds the product names in full at
+most every six hours; after the normalisations in between it only adds the products the new
+records name that the table lacks, so a product's first CVE is still found at once
+(`identity.product_names_added` in the worker's log, `identity.product_names` for the full rebuild).
+
+## 30. News: what the IT security press writes about
+
+Built 2026-11-23 (stage 1 of `cve-news-board.md`; migration 0026), stories without a CVE
+2026-11-26 (stage 2; no migration), the mail the same day (stage 3; migration 0027). The **News** page tells people hourly what the IT security
+press and BSI are writing about, with the links, so nobody has to read the sites themselves: an
+**announcement** when three sites name the same CVE within the period shown (24 hours, 3 or 7
+days, 4 weeks since 2026-12-03), or when BSI publishes an IT-Sicherheitsmitteilung (BITS); a **mention** below that for
+one or two sites. Each entry links the CVE to the Lookup page and shows KEV, CVSS and EPSS, the
+sites with their articles, and whether it concerns us: the caller's open findings per site, or
+*not in any inventory* for admins (*none in your sites* for everyone else), which is the warning
+for what nobody has registered. News never changes a finding's priority. **Site** at the top
+(since 2026-12-03) narrows the page to what concerns one site: the CVEs it has open findings of
+and the stories its software carries the name of; a BSI notice without a CVE concerns no site
+and is not shown then. The choice is made in the browser, from what the page has loaded: it
+costs no request.
+
+**Four weeks, and what the articles cost.** Nothing deletes the articles: of each, the feed,
+title, link, date and CVE IDs are kept, never its text, about 2 KB over `news_article`,
+`news_article_cve` and `raw_record`. At 35 to 45 articles a day that is 2 to 3 MB for four
+weeks and about 30 MB a year (measured 2026-12-03 on one run of the real feeds). The four-week
+page is long, 500 to 1,000 entries, and takes the server about half a second; over a longer
+period more CVEs reach three sites, so more of them are announcements. The mail is not
+affected: it looks at the last four days.
+
+**Stories without a CVE** (a breach, a campaign, a takeover) are entries too, when two sites or
+more tell them **and software the viewer may see carries the story's name**; three sites make
+an announcement. A breach at an authority, the doings of a gang, a company nobody here buys
+from: the first day's board showed mostly those, and they are news, not the radar's (decided
+2026-11-27, as for the mail the day before). Which headlines tell one story is read from the
+headlines themselves (`backend/src/bgk_vuln_radar/news/stories.py`), on every request, so
+nothing is stored and nothing needs migrating. At most 200 of the stories' names (`MAX_NAMES`
+in `news/board.py`, those of the newest stories first) are looked up in the inventory per
+request; since 2026-12-03 with one LIKE per name instead of one regular expression of all,
+which took half a second on 60,000 software entries and now takes a tenth of that:
+
+- Two headlines belong together when they share a **name** (a term written like one,
+  "1Password", "CrowdStrike", "CIA", or a phrase with a name in it, "Entra Connect Health",
+  that the headlines of the last thirty days hardly used), or two uncommon terms that are not
+  one phrase, one of them a name, or two household names that rarely meet ("OpenAI" and
+  "Cisco"). What is common (Microsoft, Chrome, the words of both languages) is told by how
+  often the headlines used it; a list of the words every security headline uses covers the
+  first weeks. Headlines more than three days apart are never one story. With fewer than seven
+  days of headlines only names count.
+- **Ordinary words never make a story.** A term the headlines write in lower case somewhere is
+  a word of the language, however rare: on the first day "Wyoming uranium operation shuts down
+  after cyberattack" and "Rackspace shuts down Spot cloud platform" stood together under
+  "shuts down". What two headlines share has to contain a term that is never written in lower
+  case.
+- An entry carries the story's name ("1Password") and is headed by the newest headline with
+  that name. Its badge names the sites whose software carries the name in vendor or product (a
+  whole word; whole sites or the caller's teams' software, as with findings). Without such
+  software there is no entry: an admin sees a story if any site has the software, everybody
+  else if one of theirs has. Household names (Microsoft, Linux, Cisco) are not asked for:
+  nearly every site has something of theirs.
+- **Headlines join CVE entries.** An article that names no CVE (golem.de's and Bürger-CERT's
+  feeds never do) joins a CVE's entry when its headline tells the story of an article about
+  that CVE, marked **≈**, and counts as a site. An article that lists more than three CVEs is
+  about something else than each of them: a headline telling its story makes a story with it
+  and leaves the listed CVEs' entries alone.
+- **Bürger-CERT joins, it does not count.** It notes every update of the products people use,
+  so its notes are shown with the stories they belong to and are not one of the three sites.
+- golem.de's sponsored items ("Anzeige: …") are left out.
+
+A single site's article without a CVE is not shown: that is the site's own feed. The rule errs
+on the side of not grouping: two languages share names, not words, so a story told without a
+common name ("EU-Kommission", "European Commission") stays two articles and unseen.
+
+- **The feeds** (source `news` on the Sources page, hourly at :40), defined in
+  `backend/src/bgk_vuln_radar/sources/news.py`: heise Security, golem.de Security, BSI BITS,
+  Bürger-CERT, BleepingComputer, The Hacker News, The Register (security), SANS Internet Storm
+  Center, CISA advisories. Only guid, title, link, date and the CVE IDs of an article are
+  stored, never its text. A feed that fails is reported as a problem of the run; the others are
+  read.
+- **Articles are read once** where the feed carries only a teaser without the IDs (heise,
+  BleepingComputer, The Hacker News, BITS): one request per new article, the site's
+  `robots.txt` respected, at least a second between requests to one host (or the crawl delay
+  the site asks for), 2 MB at most, at most 60 articles per run (the rest follow in the next
+  hour). The request carries the radar's User-Agent (`RADAR_HTTP_USER_AGENT`; set it to
+  something that names the radar and a contact, e.g. `bgk-vuln-radar/0.1.0 (+mailto:…)`).
+  The IDs are those of the article's text: not of scripts, navigation, side columns and
+  footers, and not of links to the site's own pages (The Hacker News lists its trending
+  stories, CVE IDs included, next to every article). An answer from another page than the
+  article's (a consent or sign-in page) is not taken for the article. Articles linking to other
+  hosts than the feed's own are listed, not read. A host that cannot be reached, for its
+  `robots.txt` or for an article (a firewall rule still missing), is not tried again in that
+  run; its articles wait for the next one, so a closed host costs one timeout per hour, not one
+  per article.
+- **Listed, not read:** golem.de sends every reader without its consent cookie to its consent
+  page (tracking or the paid subscription), which is not the radar's to pass; its feed has
+  teasers without IDs. Bürger-CERT's warnings name no CVE either. Both are stored with title
+  and link and come onto the board by their headlines (stories without a CVE, above).
+- **Firewall:** the hosts in the table at the top (step 7); until the rules are in place the
+  source shows the sites as problems and the board stays empty.
+- **Terms of use:** read once per site by whoever handles licensing; the fetching is
+  text-and-data mining of lawfully accessible pages (§ 44b UrhG) without an opt-out in
+  `robots.txt`, and nothing of the texts is kept.
+
+Check after the first run: **Sources** shows `news` with records and no problems; **News** lists
+what the last days brought (`hours=168` for a week). In the database, per feed what arrived and
+what names a CVE (all nine feeds should be there; `read_in_full` only for the four sites and
+BITS above):
+
+```sh
+cd /opt/radar && docker compose exec -T db sh -c 'PGPASSWORD="$(cat /run/secrets/db_owner_password)" psql -q -h 127.0.0.1 -U radar_owner -d radar' <<'EOF'
+SELECT a.feed, count(DISTINCT a.id) AS articles, count(DISTINCT a.id) FILTER (WHERE a.text_fetched) AS read_in_full,
+       count(DISTINCT c.article_id) AS with_cve, count(DISTINCT c.cve_id) AS cves, max(a.published)::date AS newest
+  FROM news_article a LEFT JOIN news_article_cve c ON c.article_id = a.id
+ GROUP BY 1 ORDER BY 1;
+SELECT e.source_id AS feed, left(e.error, 150) AS error
+  FROM ingest_error e JOIN ingest_run r ON r.id = e.run_id
+ WHERE r.source = 'news' ORDER BY e.id DESC LIMIT 10;
+EOF
+```
+
+**What the first days in production showed (2026-11-26)**, and what the release of that day
+changed: Bürger-CERT answered 406 to the client's `Accept: application/json` (the feeds are now
+asked for as feeds); The Register's feed redirects to `api.theregister.com`, a host that was not
+allowed (allowed now, firewall rule to request); golem.de's articles were stored as unread
+while the firewall still closed `www.golem.de`, and are a consent page anyway (not read any
+more); The Hacker News' side column put its trending CVEs on every article (the IDs of the
+article's text only); and a feed whose articles waited for the next run was not asked again
+until it changed. After the update the articles the feeds still show (about 135) are read once
+more over the next two or three hours, which corrects their IDs; older Hacker News articles
+keep the wrong ones until they leave the board's seven days.
+
+### The news mail
+
+For those who ask: every hour within the mail hours, one mail with what the board announces for
+the first time. Nobody gets it without switching it on.
+
+- **Who.** Each user switches **Security news** on for themselves (account menu → **E-mail
+  notifications**; the mail comes in the language chosen there). Admins keep shared mailboxes
+  under **Administration → News setup**, each with its language. The relay and the sender are
+  those of step 16.
+- **What.** The CVEs three sites name and BSI's notices, each with its sites and up to five
+  articles, a link to the Lookup page, and what the reader has of it: their open findings per
+  site, or *not in any inventory* (*none in your sites* for those who do not see every site).
+  **A story without a CVE is in the mail only where software the reader may see carries its
+  name** (decided 2026-11-26: a breach at a product nobody here runs is on the board, not in
+  the mail). CVEs that the very same articles name are one entry (an advisory with ten CVEs
+  is one piece of news).
+- **Shared mailboxes** have no rights in any site, whoever reads them: their mail names no
+  site and no count. A story is in it where any site has the software, with the remark that
+  it is in our inventory.
+- **When.** On weekdays within `NEWS_MAIL_HOURS` in `.env` (default `7-18`: from 07:00 up to
+  18:00 German time; decided 2026-11-26), at five past the hour, after the press was read and
+  normalised. What comes up at night or on a weekend is in the first mail of the next working
+  day; the board is asked four days back, enough for a long weekend.
+- **Once.** What was announced is remembered (`news_announced`; stories by their articles too,
+  since a story's name can change as it grows), whether or not anybody got a mail: switching the
+  mail on brings what comes next, not the last days. An entry is announced again only if the
+  sites take it up once more after two weeks.
+- **If the relay fails,** nothing is marked and the job tries again (three times, then with
+  the next hour); without a relay configured the announcements wait for it. A recipient the
+  relay refuses does not stop the others.
+- **What was sent:** **News setup → Mails sent** (`mail_log`, kind `news`), with what was
+  announced and how sending went. The page also lists the sites the board reads with what each
+  brought in thirty days (articles, read, with a CVE) and the last run's problem per site: a
+  site that starts answering with a consent page shows as "read" without CVEs.
+- **Preview.** **E-mail notifications → Preview** shows the caller their mail for today's
+  announcements; on the host, as a shared mailbox would get it (`--admin`: with the sites'
+  findings):
+
+  ```sh
+  cd /opt/radar && docker compose exec worker bgk-vuln-radar mail news --hours 72 --language de 2>/dev/null
+  ```
+
+- **The last line** says why the mail came and how to stop it. With `MAIL_CONTACT` in `.env`
+  (an address, or a name with one) it names that contact: "Sie erhalten diese Mail, weil im
+  Vulnerability-Radar (https://…) die Sicherheitsnachrichten für Sie abonniert wurden. Falls Sie
+  diese abschalten möchten, wenden Sie sich bitte an: …". Without it, the second sentence says
+  where the reader switches the mail off themselves. The address of the radar is the public URL.
+- **Wording.** `news.subject.j2`, `news.txt.j2`, `news.html.j2` and the `news_…` entries of
+  `words.en.j2` / `words.de.j2`, changed like the other mails' (step 16: copies in
+  `mail-templates/`).
+- Audit log: `mail.news` (a user's switch), `news.mailbox_add`, `news.mailbox_remove`.
+
+Check after the update: **News setup** lists the nine sites; switch **Security news** on for
+yourself and look at the preview. The first mail comes with the first new announcement within
+the mail hours; `docker compose logs worker-egress | grep mail.news` shows each hour's outcome
+(`quiet` outside the hours is not logged).
+
+## 31. The CVEs without a Rapid7 check, over all sites
+
+Built 2026-12-05. **No Rapid7 check** in the admins' menu lists every CVE that has open
+findings in at least one site and that InsightVM has no check for: where only the radar warns
+(step 14). Until now they showed per site (**Findings**, filter Rapid7 "no check yet") or per
+CVE (**Lookup**).
+
+- One row per CVE, the most urgent first: its highest priority over all sites, in KEV before
+  the rest, then by CVSS and the newest. With it the CVSS score, the day it was published and
+  how long ago that is, the software it was found on (three names, "and n more"), the sites
+  with their open findings, and the installations of that software.
+- A site's badge opens that site's **Findings** with the CVE and "no check yet" filtered: the
+  same findings, the same number.
+- **Priority** and **Confidence** narrow the list as on the Findings page; the rows then count
+  the findings that are left.
+- **Export CSV** downloads what the filters select, all pages, in the format of step 23: a row
+  per CVE with its EPSS, all its software (50 names at most), the sites and a link to its
+  lookup. It is the list for a coverage request to Rapid7. Each export is in the audit log
+  (`rapid7.gaps_export`, with the filters and the number of CVEs).
+
+A finding counts as on the Findings page: it is open (new, acknowledged, in progress), no
+Rapid7 check names its CVE, InsightVM has not detected it at the site, and the site is not
+archived. Two things to know before a row goes to Rapid7:
+
+- **The check is per CVE, not per platform.** A check for a distribution's package counts for
+  the same CVE in an application on Windows: that finding is not on the list. The list is
+  the least of what InsightVM misses.
+- **A row is not Rapid7's gap by itself.** A wrong match of the radar (a product taken for
+  another) has no check either, and here it stands out: before asking Rapid7, open the site's
+  findings and read "Why it matched".
+
+Until Rapid7's vulnerability content has been loaded once (step 14) the page says so and lists
+nothing. Admins only: `GET /api/rapid7/gaps` and `/api/rapid7/gaps/export.csv` answer 403 to
+everyone else. No migration, no setting. Measured on 600,000 synthetic findings in six sites:
+the list answers in about 0.1 s, an export of 9,300 CVEs takes under 2 s.
+
+Check after the update: as admin, **No Rapid7 check** shows the list. Its line "n CVEs · m open
+findings" counts what the tiles "no Rapid7 check" of all sites' Findings pages add up to; a
+site's badge leads to as many findings as it says.
+
+## 32. Matching in batches, and a watch on the worker
+
+Built 2026-12-09, after the worker had run out of memory on every day since 2026-12-01
+([REVIEW-2026-12-09-worker-oom.md](REVIEW-2026-12-09-worker-oom.md)). Nothing in this step
+changes what the radar says: the same findings, the same news. What changed is how the worker
+gets there, and that somebody is told when it does not.
+
+- **A site is matched a batch of its software at a time.** The worker's memory no longer
+  grows with the largest site: it holds one batch, about 20,000 affected-product rows and
+  findings, whatever the site's size. Measured on a synthetic site with 525,000 findings
+  (93 Chrome, 68 Edge and 26 Firefox entries among 3,187): before, 2.9 GiB at the peak and
+  1.2 GiB kept afterwards; now 195 MiB at the peak (246 MiB for the whole worker process),
+  in the same 33 seconds. Each batch is committed by itself. A matching that an update stops
+  midway leaves the batches it wrote, and the next one does the rest; no finding is reported
+  twice.
+- **Each site has a job of its own.** Until now one job matched all sites in the order of
+  their slugs, and the first site that failed kept the ones after it from their matching. Now
+  a change of the data queues one job per site. A site whose matching fails is tried again
+  after 1, 5 and 9 minutes, behind the sites that wait.
+- **A job that kills its worker is given up.** A job whose worker died goes back to the queue
+  as before: a site's matching twice, any other job five times. After that it is marked
+  failed, and the log says `job.abandoned` at level error with the task and, for a matching,
+  the site. The next change of the data queues a new matching of that site. Until 2026-12-09
+  the same job came back every five minutes without end.
+- **The worker says when a site is not matched.** Every quarter of an hour it logs
+  `match.overdue` with the sites' slugs: a site with software whose last matching is more
+  than six hours old although vulnerability data has come in since, or one that was never
+  matched and has had software for six hours.
+- **No container swaps.** Every service in `docker-compose.yml` has `memswap_limit` equal to
+  its `mem_limit` (until now `worker` alone): a container that outgrows its limit is ended
+  at once and does not make the host swap first. For `db` this means: should PostgreSQL
+  ever need more than its 4 GiB, the kernel ends one of its processes and the database
+  restarts its sessions, where before it would have swapped. Before the update,
+  `docker stats --no-stream` shows how far each container is from its limit.
+- **`match.finished` tells more.** Each site's line has `batches` and `peak_mib`: the most
+  memory the worker process held while that site was matched, with what ran beside it.
+  (This release also changes what the browsers' findings are: step 33.)
+- **A health command, and a check for Checkmk**: below.
+
+No migration, no setting. Jobs that wait in the queue at the update are done by the new
+worker; a waiting matching of all sites queues the sites' jobs.
+
+Check after the update:
+
+```sh
+cd /opt/radar
+docker inspect -f '{{.Name}} {{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}' $(docker compose ps -q)
+docker compose exec worker bgk-vuln-radar health; echo "exit code $?"
+docker compose exec worker bgk-vuln-radar match all
+docker compose logs -f worker | grep -E '"event": "(match\.(finished|failed|overdue)|job\.(stalled|abandoned))"'
+```
+
+`docker inspect` prints the same number twice for every container. `health` prints a line for
+the feeds and one for the matching, and exits with 0 when nothing is wrong. After
+`match all`, one `match.finished` appears per site, in the order of the slugs, each with
+its `batches` and `peak_mib`. The numbers of findings are those of the matching before, less
+the older findings of browsers (step 33), which `resolved` counts.
+
+**The worker's limit stays at 6 GiB for now.** It covers everything the worker does: the
+matchings, the normalisations and the Rapid7 import, two jobs at a time. The measurements
+above are from synthetic data; what the real sites need, `peak_mib` tells. After a week:
+
+```sh
+docker compose logs worker | grep '"event": "match.finished"' | grep -o '"peak_mib": [0-9]*' | sort -k2 -n | tail -n 3
+docker stats --no-stream radar-worker
+```
+
+If the peaks stay far below it, the limit can go back to 2 GiB (`mem_limit` and
+`memswap_limit` of `worker`, both): a lower limit catches a job that runs away sooner. Nothing
+depends on it; the host has about 94 GiB.
+
+### Monitoring with Checkmk
+
+`bgk-vuln-radar health` answers what a monitoring system asks: one line per check as
+`<state> <check> <text>` (0 ok, 1 warning, 2 critical), and the worst state as its exit code.
+
+```text
+1 feeds 1 of 16 unhealthy: nvd (failing)
+2 matching overdue: fra-all (last 2026-12-09 01:09 UTC)
+```
+
+`scripts/checkmk-radar.sh` is a local check for the host's Checkmk agent. It passes these
+two on and adds what only the host sees:
+
+| Service | Says |
+|---|---|
+| `Radar_containers` | CRIT: a container is missing, not running or unhealthy. WARN: one has restarted three times or more since it was created (an update creates them anew, so the count starts at 0 then). Each container's restarts are a metric. |
+| `Radar_oom_kills` | The processes the kernel ended for lack of memory in the last 24 hours, with their names: WARN from one, CRIT from three. It counts the whole host, the other stacks' processes too. |
+| `Radar_feeds` | WARN: a feed is `failing` or `stale`, as the Sources page shows it. |
+| `Radar_matching` | CRIT: a site's matching is overdue. After the stack was down for more than six hours it stays critical until the first matchings are through, some minutes. |
+
+Install it once. It is not part of `install-update.sh`: copy it again when an update changes
+the script.
+
+```sh
+sudo bash /opt/radar/scripts/checkmk-radar.sh        # what it reports now: four lines
+sudo mkdir -p /usr/lib/check_mk_agent/local/300
+sudo install -m 755 /opt/radar/scripts/checkmk-radar.sh /usr/lib/check_mk_agent/local/300/radar
+```
+
+The directory's name makes the agent run it every five minutes and keep the answer in
+between. Then run the service discovery for dcvmcp01 in Checkmk and accept the four
+services. The thresholds are variables at the top of the script (`RADAR_RESTARTS_WARN`,
+`RADAR_OOM_CRIT`). With it, the first kill on 2026-12-01 would have shown as a warning the
+same day.
+
+## 33. Browsers: their CVEs count for 60 days
+
+Built 2026-12-09, decided the same day: the radar is the early warning, not the record of
+every vulnerability a machine has. For **Google Chrome, Microsoft Edge, Mozilla Firefox and
+Firefox ESR** a CVE makes findings for 60 days after its publication, or after it was added
+to KEV, as for Windows itself (step 13). Older ones are left to InsightVM, which checks the
+installed version on every machine.
+
+The reason is the numbers of 2026-12-09
+([the review](REVIEW-2026-12-09-worker-oom.md), finding 7): on `fra-all`, 187 entries of
+these three browsers made 406,000 of 451,000 findings. An outdated browser is affected by
+every CVE since its build, each of its versions on the site is a software entry that gets
+them all, and one update resolves thousands.
+
+- **What stays.** Every CVE of the last 60 days, and every older one that was added to KEV
+  in the last 60 days, on every browser entry it affects, with its priority as before. An
+  outdated browser therefore always has findings: each release of its vendor brings new CVEs
+  that affect it. **By software** still names the version to update to. In the mails the
+  entries of a browser are one entry, each CVE once (step 34).
+- **What goes.** A finding whose CVE leaves the window resolves with the reason "Browser
+  CVEs count for 60 days; Rapid7 checks the installed version". That is no news: no mail,
+  nothing on the radar's list.
+- **Which software.** The entries identified as one of the four products, by the alias list
+  or a site's mapping rule too. Not the software built on them (Edge WebView2 Runtime,
+  Thunderbird), and not a Linux distribution's browser package, whose advisories name the
+  fixed build.
+- **The first matching after the update** resolves all older browser findings at once. By
+  the review's count `fra-all` goes from about 451,000 open findings to about 211,000. The
+  digest after it says so once ("Resolved meanwhile: …"), and the radar's tile **resolved**
+  counts them for the period it shows. `match.finished` has `browsers_out_of_window`: the
+  matches left out for their age, at every matching.
+
+No migration, no setting. Other software is not touched: on `fra-all` everything that is not
+one of the browsers made about 45,000 findings together. Should another product grow the
+same way (many versions side by side, dozens of CVEs with every release), this counts the
+candidates of a site. It prints product names of your inventory with numbers, nothing else:
+
+```sh
+cd /opt/radar
+docker compose exec -T db sh -c 'PGPASSWORD="$(cat /run/secrets/db_owner_password)" psql -h 127.0.0.1 -U radar_owner -d radar' <<'EOF'
+SELECT f.vendor, f.product, count(DISTINCT f.software_id) AS entries, count(*) AS open_findings,
+       count(*) / count(DISTINCT f.software_id) AS per_entry
+  FROM finding f JOIN site s ON s.id = f.site_id
+ WHERE s.slug = 'fra-all' AND f.status <> 'resolved'
+ GROUP BY 1, 2 ORDER BY open_findings DESC LIMIT 15;
+EOF
+```
+
+A product for the window is one line in `BROWSERS` (`backend/src/bgk_vuln_radar/matching/browsers.py`).
+
+Check after the update: after the first matching, the **Findings** of a site with browsers
+show, for a Chrome entry, only CVEs published in the last 60 days or marked KEV;
+filter Status *resolved* and the older ones carry the reason above.
+
+## 34. Mails: a product's software entries are one entry
+
+Built 2026-12-09. A browser stands in the inventory once per version and platform: Chrome on
+91 software entries of `fra-all`, in 62 versions
+([the review](REVIEW-2026-12-09-worker-oom.md), finding 8). A new CVE is found on each of them, and the
+digest had a block of lines for each, the same CVEs 91 times over, with whatever else was new
+in between. Now the digest and the P1 mail name such a product once:
+
+```
+- Google Chrome · 91 software entries, 62 versions
+  4 vulnerabilities (1 P1, 3 P2) · update to 159.0.8154.58
+  CVE-… · in CISA KEV · new
+  CVE-… · CVSS 8.8 · new
+  …
+  https://vr.cdc.bgk-it.de/findings?site=fra-all&q=Google+Chrome&since=2026-12-09T06%3A00%3A00Z
+```
+
+- **What is put together.** The software entries of a site (or of a team, in a team's
+  digest) with the same vendor and product name, as the inventory spells them, whose news the
+  same update settles: the same version to update to, or none known for any of them, or "no
+  fix yet" for all. Nothing is put together by a likeness of names.
+- **What stays apart.** Entries of the product that need another update: the Chrome that
+  already has that build and waits for the next, the branches of a product that each have
+  their own fix, one package on two distributions with their own builds. An Ubuntu source
+  package's entry (*mariadb … · 9 packages*) stays as it is.
+- **What the entry says.** The product; the version or the platform only where all its
+  entries share it (*Google Chrome 158.0.8127.109 · 2 software entries*: one version on two
+  platforms). Each CVE once, by its most urgent finding: a CVE that is P1 on the one
+  internet-facing entry is listed as P1. The number of vulnerabilities counts CVEs; the
+  totals in the subject and at the top count findings, as before. The limit of 50 entries per
+  priority counts what the mail lists, so more products fit.
+- **The link** opens **Findings** with a search for the product's name and the news since
+  the digest's start. The search takes a part of a name: the link of *Chrome* shows *Chrome
+  Remote Desktop* too, and the product's entries that need another update. **By software**
+  there shows them entry by entry.
+- **The subject of a P1 mail** about one product names it with its CVE, or with the number
+  of its CVEs ("P1 in fra-all: 2 vulnerabilities in Google Chrome"), not with the number of
+  findings on its entries.
+- **The radar's start page** is unchanged: a line per software entry, each with its teams,
+  and each finding triaged on its own. The Teams cards (step 28) name a product once, as
+  the mails do.
+
+No migration, no setting. A copy of `words.en.j2` or `words.de.j2` in `mail-templates/` needs
+the new line `software_entries` from the radar's file (step 16), or the product is named
+without the number of its entries. A copy of `alert.subject.j2` keeps counting findings; take
+the new file, or leave it.
+
+Check after the update: **E-mail notifications** → **Preview** for a site with browsers, on a
+day with news about them, names each browser once per version to update to, with the number
+of its software entries. Or on the host:
+`docker compose exec worker-egress bgk-vuln-radar mail digest fra-all`.
+
 ## Recovery
 
 | Situation | What to do |
@@ -1320,11 +1874,134 @@ After migrating, `migrate` compares the database's tables and columns with the c
 fails if one is missing, so a release never runs against a schema it does not fit. The same
 check on demand: `docker compose exec worker bgk-vuln-radar check-schema`.
 
+**What an update leaves behind.** The database and the staging volumes (`radar_db-data`,
+`radar_rapid7-staging`, `radar_feed-staging`) are reused by every version; an update creates no
+volume. It does leave build cache (`docker system df`) and the directories
+`/opt/radar-old-<time>` and `/root/radar-backups/<time>`; the previous images, untagged once the
+new build took their tags (about 450 MB per update, 330 MB more when the database's image changed), `install-update.sh` removes itself after a
+successful start (since 2026-11-08; `docker image prune -f`, untagged images only). Once the new
+version has run well for a few days:
+
+```sh
+docker builder prune -f --keep-storage 2GB   # old build cache; the next build takes a little longer
+rm -rf /opt/radar-old-<time> /root/radar-backups/<time>
+```
+
+Never `docker system prune --volumes` or `docker volume prune` on this host: they can take the
+database.
+
+**Base images (2026-11-26).** `make audit` found fixes the pinned images lacked, and the
+release of that day moves all of them:
+
+- **Proxy: nginx 1.30.6 → 1.30.8.** nginx's security release of 2026-11-18 (1.30.7) closes six
+  CVEs; three concern this configuration (TLS 1.3 on the listener: CVE-2026-118899; HTTP/2:
+  CVE-2026-123007 and CVE-2026-123633), though only the NetScaler and the host reach the port.
+  The image the proxy was built on, `nginxinc/nginx-unprivileged`, had no release with the
+  fixes a week later, so the proxy is now built on the official `nginx` image and run without
+  root by `frontend/Dockerfile` and `frontend/nginx.conf` (no `user` line, pid and temporary
+  files under `/tmp`, container user 101; configuration and UI stay owned by root). Nothing
+  changes in `.env`, the templates or the certificates. The r7ivm stack on this host uses
+  the unprivileged image too and has the same six CVEs to look at.
+- **Database: PostgreSQL 18.6 → 18.7** (2026-11-12, a security release). Its notes ask for a
+  `REINDEX` of btree indexes on `bpchar` columns, GIN and `pg_trgm` GiST indexes, and for new
+  full backups where incremental backups are used; the radar has only btree indexes on other
+  types and backs up with `pg_dump`, so the update is the new image and the restart the
+  update does anyway. The database starts on 18.7 with the data it has (minor versions share
+  the format).
+- **Backend: Python 3.14.9 → 3.14.10** and Debian's updates with it; `opentelemetry-api`
+  1.45.2 (CVE-2026-126360, not reachable here: nothing traces). The UI's build stage moves to
+  Node 24.22.3.
+
+`install-update.sh` pulls the database image before the switch since then, so a registry that
+refuses the pull stops the update while the old version runs (since 2026-12-23 it builds that
+image in the same step, below).
+
+Checked before the hand-over: `make check`, `make smoke`, `make security-check` (the same
+result as before the change: no failure, the one known warning for the report-only CSP header,
+TLS 1.2 and 1.3 only) and a rehearsal of the database step (a data directory made by 18.6,
+started on 18.7 with the stack's settings: data, index scans and `amcheck` of the indexes
+fine). `make audit` afterwards: nothing in the proxy image, nothing fixable in the backend
+image or the dependencies, and **one fixable finding left in the PostgreSQL image as its
+maintainers ship it**: libxml2 2.13.9-r2, CVE-2026-86144 (XInclude processing drops the
+parser's flags, which matters where an application lets libxml2 load remote resources). The
+radar sends no XML to the database, and nothing but the stack's own services reaches it. It
+goes when the image is rebuilt or 18.8 arrives. Accepted by the radar's owner on 2026-11-26 as
+not exploitable here, until 2027-02-28: `scripts/scan-images.sh` (`ACCEPTED`) holds the
+reason and the day, lists the finding on every run and fails on it again after that day.
+
+**Base images (2026-12-23).** A month later `make audit` found fixable findings of high
+severity in all three images again, and the pins moved:
+
+- **Database: PostgreSQL 18.7, the image's rebuild of 2026-12-16.** The same PostgreSQL with
+  Alpine's updates: libxml2 2.13.9-r5, OpenSSL 3.5.10, krb5 1.22.4, and LLVM 22 and zstd 1.6.0
+  in place of 21 and 1.5.7. The libxml2 finding accepted on 2026-11-26 is gone with it, and
+  its entry is removed from `scripts/scan-images.sh`. The update recreates the `db` container
+  on the data it has. Rehearsed: a data directory made by the old image, started on the new
+  one (data, index scans, `amcheck` of btree and GIN indexes fine; ICU and musl are unchanged,
+  so no collation changes its version).
+- **Backend: Python 3.14.10 → 3.14.11** (2026-12-08, a maintenance release with security
+  fixes in the standard library) and Debian's updates with it: OpenSSL 3.5.10
+  (CVE-2026-107494, CVE-2026-124709), glibc 2.41-12+deb13u6 (CVE-2026-136270), shadow 4.17.5
+  (CVE-2026-150246).
+- **Proxy: nginx 1.30.8 → 1.30.9** (2026-12-09, six CVEs: CVE-2026-137663, CVE-2026-141128,
+  CVE-2026-141132, CVE-2026-141133, CVE-2026-141135, CVE-2026-141138), and Alpine's updates
+  with it (BusyBox 1.37.0-r35, OpenSSL 3.5.10).
+- **Brotli (CVE-2026-111497, the decoder flaw in CISA KEV since 2026-10-27).** The images hold
+  Brotli in one place: `brotli-libs` in the PostgreSQL image, there for libcurl. It has been
+  the fixed 1.2.1 since the pin of 2026-11-08; the image pinned before that (PostgreSQL 18.6,
+  the state of the last commit in git on 2026-12-23) has 1.2.0, which is affected. The backend
+  and proxy images hold no Brotli, the lock files name no Brotli package, and the Node of the
+  UI's build stage (24.22.3) bundles 1.2.1. On the host:
+  `docker compose exec db apk info -v | grep brotli` prints `brotli-libs-1.2.1-r0`.
+
+**The database image is built on the host (2026-12-23).** The official image's rebuild still
+lacked fixes Alpine had, for the second time in two months: BusyBox 1.37.0-r31 with three CVEs
+of high severity (CVE-2026-124747 in `wget`'s FTP resume, CVE-2026-140044, CVE-2026-38754;
+fixed in r35). The `db` service is therefore built like the other two: `db/Dockerfile` takes
+the official image, pinned there by tag and digest, and runs `apk upgrade` on it
+(`bgk-vuln-radar-db`, 330 MB). PostgreSQL itself is compiled into the official image and
+moves with the pin only; the step updates Alpine's packages around it, on 2026-12-23 BusyBox
+(r35), krb5 (1.22.5) and apk-tools.
+
+- **On the host** nothing changes in `.env`, the secrets or the volumes. The update builds
+  the image in its build step and recreates the `db` container on the data it has. Rehearsed:
+  a data directory written by the image the host runs today, started on the built one as
+  user 70 with the stack's settings (the same content, index scans, `amcheck` of btree and GIN
+  indexes fine, no collation with another version, nothing but `LOG` lines).
+- **The build needs Alpine's package index** (`dl-cdn.alpinelinux.org`, "Firewall
+  requirements"), as the
+  proxy's build does already. Where it does not answer, the build stops and the old
+  version keeps running.
+- **Check after the update**, in `/opt/radar`:
+
+  ```sh
+  docker compose exec db apk info -v | grep -E 'brotli|^busybox-1'
+  # brotli-libs-1.2.1-r0
+  # busybox-1.37.0-r35
+  docker compose exec proxy apk info -v | grep '^busybox-1'
+  # busybox-1.37.0-r35
+  ```
+
+- **The way back** ("Rollback of an update") starts the previous version's compose file,
+  which names the official image; Docker fetches it from Docker Hub again where the update's
+  clean-up removed it. Both are PostgreSQL 18.7 and start on the same data.
+- **The day of the updates.** Docker keeps the update step of each Dockerfile in its build
+  cache for as long as the base image is the same, so a fix in a distribution's package used
+  to arrive only with a new base image. The three Dockerfiles now name a day
+  (`ARG OS_UPDATES=2026-12-23`); moving it forward runs the step again, on the development
+  machine and on the host. `make audit` says when: a fixable finding in a distribution's
+  package and no newer build of the base image.
+
+`make audit` after that: nothing fixable in any of the three images, nothing in the locked
+Python dependencies or the UI's production dependencies.
+
 ### Upgrades without git
 
 On the dev machine, run `make smoke` first: it builds the archive, starts the stack from it
 in a throwaway configuration and takes it down again, so a build or start that would fail on
-the host fails there (README, "Development"). Then build the archive and copy it to the host
+the host fails there ([docs/development/releasing.md](docs/development/releasing.md)); `make security-check` runs the ZAP scans and
+the browser check against that stack when the release changes the API, the UI's headers or
+nginx. Then build the archive and copy it to the host
 as in step 1. It holds only the software, never `.env`, secrets or certificates; its
 `RELEASE` file names the version and the git commit. On dcvmcp01, as root, unpack it into a
 new directory next to the installation and run its install script:
@@ -1348,9 +2025,11 @@ stops at the first problem:
 3. **Configuration.** It copies those files into the new directory, with owners and modes,
    and lists settings of the new `.env.example` that `.env` does not set (their defaults
    apply; see step 2 of this guide).
-4. **Build.** The new images are built while the old version keeps running. If the build
-   fails, nothing has changed: the script removes the configuration it copied, and you run
-   it again once the cause is fixed (usually no access to Docker Hub, `ghcr.io`, PyPI or npm).
+4. **Build.** The new images (backend, proxy and, since 2026-12-23, the database) are built
+   while the old version keeps running. If that fails, nothing has changed: the script removes the
+   configuration it copied, and you run it again once the cause is fixed (usually no access to
+   Docker Hub, `ghcr.io`, PyPI, npm or Alpine's package index; Docker Hub also limits anonymous pulls per address and
+   hour, `toomanyrequests`, which passes by itself or with `docker login`).
 5. **Switch and start.** `/opt/radar` becomes `/opt/radar-old-<time>`, with its
    `docker-compose.yml` renamed to `docker-compose.yml.disabled`, and the new directory
    takes its place. Migrations run first, then api and workers start. The script then watches
@@ -1464,6 +2143,8 @@ docker compose ps -a
 | worker-egress logs "No space left on device" during a CVE List V5 run | The first run, or one after a gap of more than three days, needs about 1.5 GB in the `radar_feed-staging` volume, which lives on the host's Docker disk. Free space there; the next run starts over. |
 | A feed shows an old error although its host is reachable, and **Run now** answers that a run is already queued | A failed run waits for its retry. Before the update of 2026-10-26 the third retry waited 60 hours and held back Run now and the schedule all that time; since then retries come after 1, 5 and 9 minutes, the Sources page shows *retry at …*, and Run now starts a waiting retry at once. |
 | After an update no `match.finished` appears, and the worker is idle | A matching of the release before 2026-10-26 failed and waits up to 60 hours for its retry; meanwhile no other matching can be queued. Releases from 2026-10-27 on move such a retry to now; before that, release it as in [Jobs waiting for a retry](#jobs-waiting-for-a-retry). |
+| `Radar_oom_kills` warns, or `sudo journalctl -k` shows "Memory cgroup out of memory: Killed process … (bgk-vuln-radar)" and `radar-worker` restarts | A job needs more memory than the worker's `mem_limit`. Since 2026-12-09 a site's matching holds one batch at a time, and a job that kills its worker is given up the third time (`job.abandoned` in the worker's log names it); the other sites are matched meanwhile. [A worker that runs out of memory](#a-worker-that-runs-out-of-memory). |
+| The worker logs `match.overdue`, or `Radar_matching` is critical | A site has gone six hours without a matching although vulnerability data came in. Its matching fails (`match.failed` in the worker's log, with the error), was given up (`job.abandoned`), or the worker does not run. Once the cause is gone, `docker compose exec worker bgk-vuln-radar match <slug>` queues it at once; the next change of the data does so too. |
 | A feed stays at `never run` after **Run now** | Its first run has not finished: the first CVE List V5 run takes about 12 minutes, and the feed shows *running since …* meanwhile. A run whose worker was stopped is repeated within about 7 minutes (step 12). |
 | Findings stay empty although the site has software | The matching runs after the distro feeds' first runs (Sources: the three OVAL feeds `ok`) and after an import; `docker compose logs worker \| grep match.finished` shows each run. Debian packages are not matched yet; other software needs a name the CVE records know, or a mapping rule (step 15). |
 | An OVAL feed lists "no OVAL data known for Ubuntu 26.10" (or "no OVAL file for ...") | A machine runs a release the radar does not know, or one the distribution publishes no file for. Its packages get no findings; an update of the radar adds new releases. |
@@ -1475,6 +2156,7 @@ docker compose ps -a
 | No finding is *detected* | Detections come with the Rapid7 import: the first one after the update (05:00, or Sync now). `rapid7.no_detections` in the worker's log means the export had no `asset_vulnerability` table. |
 | *ENISA EUVD* `failing` with "answered 403" | ENISA limits the rate of requests. Within a walk the radar pauses for the next run by itself (`euvd.throttled` in worker-egress's log); `failing` means ENISA refused even a run's first page. Usually that passes within hours; if it lasts a day, ENISA blocks the host: ask your network admin which address ENISA sees, and ENISA. |
 | A Windows finding resolved with "Windows CVEs count for 60 days" | By design (step 13): Windows CVEs make findings for 60 days after their publication or their addition to KEV. Rapid7 shows the machines that still lack the update. |
+| A browser's finding resolved with "Browser CVEs count for 60 days" | By design (step 33): the CVEs of Chrome, Edge and Firefox make findings for 60 days after their publication or their addition to KEV. Rapid7 shows the machines that still run the old version. |
 | A finding resolved with "Microsoft names no fixed build: its CVEs count for 60 days" | By design (step 13): as for Windows, for Microsoft software such as Microsoft 365 Apps whose records give no fixed build. |
 | A finding resolved with "ignored by the site's mapping rule" | Someone ignored the software's name on the **Mapping review** page; **Rules** shows who. Deleting the rule brings the findings back with the next matching, which starts at once. |
 | **Mapping review** is empty | The queue is made after each matching; after the update it fills with the first one (step 15). *Rapid7 finds, radar doesn't* also needs the Rapid7 detections (step 14). |
@@ -1504,6 +2186,52 @@ RETURNING id, task_name;
 SQL
 docker compose logs -f worker | grep -E '"event": "(match|identity)\.|"level": "error"'
 ```
+
+### A worker that runs out of memory
+
+Until 2026-12-09 a matching held all findings of a site in memory at once. The site
+`fra-all` with 455,000 findings needed 3.95 GiB; the worker was allowed 2 GiB, was killed 308
+times in nine days and made the host swap each time
+([the review](REVIEW-2026-12-09-worker-oom.md)). Since step 32 a site is matched in batches,
+and the worker's need no longer follows the largest site. Its limit (`mem_limit: 6g` and
+`memswap_limit: 6g` in `docker-compose.yml`) is there to stop a job that runs away. Keep the
+two equal, for every service: without `memswap_limit` Docker lets a container use its limit
+again as swap, and the host swaps for minutes before the kernel ends it.
+
+Should a job outgrow the limit again, the signs are `Radar_oom_kills` in Checkmk (step 32),
+`job.stalled` and then `job.abandoned` in the worker's log, and `match.overdue` if it is a
+site's matching. To see it by hand, and which job it is:
+
+```sh
+cd /opt/radar
+sudo journalctl -k --since today | grep 'Killed process'
+docker inspect -f '{{.Name}} restarts={{.RestartCount}}' radar-worker
+docker stats --no-stream radar-worker
+docker compose logs --since 24h worker | grep -E '"event": "(job\.(stalled|abandoned)|match\.(failed|overdue))"'
+docker compose logs --since 24h worker | grep '"event": "match.finished"'       # peak_mib per site
+docker compose exec -T db sh -c 'PGPASSWORD="$(cat /run/secrets/db_owner_password)" psql -h 127.0.0.1 -U radar_owner -d radar' <<'EOF'
+SELECT s.slug, m.matched_at, m.findings, m.took_ms
+  FROM site s LEFT JOIN site_match m ON m.site_id = s.id ORDER BY m.matched_at NULLS FIRST;
+EOF
+```
+
+`job.abandoned` names the task and its arguments; for a matching, `args` holds the site's id.
+The query lists the sites that wait longest first. A job that was given up is not run again;
+the next change of the data queues a new one, which gets three tries again. The jobs that ran
+beside it in the same worker died with it and are queued again by themselves.
+
+To raise the limit at once, without a restart, and to match the site again:
+
+```sh
+docker update --memory 8g --memory-swap 8g radar-worker
+docker compose exec worker bgk-vuln-radar match <slug>
+docker compose logs -f worker | grep -E '"event": "(match\.finished|job\.stalled)"'
+```
+
+`docker update` holds until the container is created again. Set the same values for
+`worker` in `docker-compose.yml`, on the host and in the repository, or the next
+`docker compose up` brings the old limit back. The host has about 94 GiB; the limit is
+there to stop a runaway job, not because memory is short.
 
 ## Appendix: NetScaler configuration
 

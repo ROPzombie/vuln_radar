@@ -49,7 +49,7 @@ pyr7ivm = { path = "vendor/pyr7ivm-0.1.0-py3-none-any.whl" }
 # Supply-chain cooldown: resolve only releases published before this date, so
 # a freshly hijacked package version cannot reach the lock file. Move it
 # forward when updating dependencies, but keep it at least a week in the past.
-exclude-newer = "2026-10-22T00:00:00Z"
+exclude-newer = "2026-11-19T00:00:00Z"
 
 [tool.ruff]
 target-version = "py314"

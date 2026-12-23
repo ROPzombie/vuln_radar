@@ -297,3 +297,43 @@ class FindingSummaryOut(ResponseModel):
     rapid7_loaded: bool
     #: The last matching of the site's software, if any.
     matched_at: datetime | None
+
+
+class Rapid7GapSiteOut(ResponseModel):
+    """A site's open findings of a CVE that InsightVM has no check for."""
+
+    site: str
+    name: str
+    findings: int
+    installations: int
+
+
+class Rapid7GapOut(ResponseModel):
+    """A CVE with open findings that InsightVM has no check for, over all sites (admins)."""
+
+    vuln_id: str
+    title: str | None
+    #: The most urgent of its findings, and the best confidence among them.
+    priority: Priority
+    confidence: Confidence
+    kev: bool
+    cvss_score: float | None
+    cvss_severity: str | None
+    epss: float | None
+    published: datetime | None
+    #: The software it was found on ("Ubiquiti UniFi OS"), the most findings first: at most a few names,
+    #: and how many there are.
+    software: list[str]
+    software_total: int
+    sites: list[Rapid7GapSiteOut]
+    findings: int
+    installations: int
+
+
+class Rapid7GapsOut(ResponseModel):
+    #: Whether Rapid7's content is loaded: until then nothing is known to lack a check.
+    loaded: bool
+    #: CVEs in all, and their findings.
+    total: int
+    findings: int
+    items: list[Rapid7GapOut]

@@ -201,7 +201,7 @@ export function SoftwarePage(): JSX.Element {
   async function importList(body: Schemas["SoftwareListIn"]): Promise<void> {
     const result = unwrap(await api.POST("/api/sites/{slug}/lists", { params: { path: { slug } }, body }));
     const last = result.last_import;
-    const counts = last ? `: ${last.added.toLocaleString("en")} new, ${last.removed.toLocaleString("en")} removed` : "";
+    const counts = last ? `: ${last.added.toLocaleString("en")} new, ${last.replaced.toLocaleString("en")} updated, ${last.removed.toLocaleString("en")} removed` : "";
     await changed(`${result.name} imported, ${result.entries.toLocaleString("en")} entries${counts}.`);
   }
 

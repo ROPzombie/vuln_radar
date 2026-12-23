@@ -14,6 +14,7 @@ and running again is harmless.
 
 from __future__ import annotations
 
+import uuid
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict, dataclass
@@ -39,6 +40,8 @@ from bgk_vuln_radar.models import (
     MetasploitModule,
     MetasploitModuleCve,
     MsrcStatus,
+    NewsArticle,
+    NewsArticleCve,
     NucleiTemplate,
     Rapid7Post,
     Rapid7PostCve,
@@ -74,6 +77,7 @@ from bgk_vuln_radar.normalize.simple import (
     metasploit_row,
     msrc_rows,
     msrc_status_row,
+    news_article_row,
     nuclei_row,
     rapid7_check,
     rapid7_post_row,
@@ -85,6 +89,7 @@ from bgk_vuln_radar.sources.euvd import FEED as EUVD
 from bgk_vuln_radar.sources.exploitdb import FEED as EXPLOITDB
 from bgk_vuln_radar.sources.metasploit import FEED as METASPLOIT
 from bgk_vuln_radar.sources.msrc import FEED as MSRC
+from bgk_vuln_radar.sources.news import FEED as NEWS
 from bgk_vuln_radar.sources.nuclei import FEED as NUCLEI
 from bgk_vuln_radar.sources.rapid7_blog import FEED as RAPID7_BLOG
 from bgk_vuln_radar.sources.rapid7_content import FEED as RAPID7_CONTENT
@@ -386,6 +391,26 @@ async def _rapid7_blog(db: AsyncSession, rows: Sequence[RawRow]) -> int:
     return problems
 
 
+async def _news(db: AsyncSession, rows: Sequence[RawRow]) -> int:
+    articles: dict[uuid.UUID, dict[str, Any]] = {}
+    names: list[dict[str, Any]] = []
+    problems = 0
+    for row in rows:
+        try:
+            article, cves = news_article_row(row.source_id, row.payload)
+        except RecordError as exc:
+            _bad(NEWS, row.source_id, exc)
+            problems += 1
+            continue
+        articles[article["id"]] = article
+        names += [{"article_id": article["id"], "cve_id": cve} for cve in cves]
+    if articles:
+        await upsert_rows(db, table_of(NewsArticle), list(articles.values()), key="id")
+        await db.execute(delete(NewsArticleCve).where(NewsArticleCve.article_id.in_(list(articles))))
+        await copy_rows(db, table_of(NewsArticleCve), names)
+    return problems
+
+
 async def _vulnerability_placeholders(db: AsyncSession, published: dict[str, datetime | None]) -> None:
     """Rows for CVEs a distribution or NVD names before the CVE list delivered them; its normalisation fills them in."""
     if not published:
@@ -530,6 +555,7 @@ NORMALIZERS: dict[str, Normalizer] = {
     RAPID7_CONTENT: _rapid7_content,
     METASPLOIT: _metasploit,
     RAPID7_BLOG: _rapid7_blog,
+    NEWS: _news,
     NUCLEI: _nuclei,
     EXPLOITDB: _exploitdb,
     EUVD: _euvd,

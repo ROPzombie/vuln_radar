@@ -905,6 +905,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/mail/news": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose News Mail
+         * @description Switch the mail about new announcements of the News page on or off for the caller.
+         */
+        put: operations["choose_news_mail_api_me_mail_news_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/mail/news/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview News Mail
+         * @description The mail about the announcements of the last ``hours`` as the caller would get it, were they all new:
+         *     with their own findings, and a story only where their software carries its name.
+         */
+        get: operations["preview_news_mail_api_me_mail_news_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sites/{slug}/mail/preview": {
         parameters: {
             query?: never;
@@ -1167,6 +1208,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/rapid7/gaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Gaps
+         * @description The CVEs with open findings that InsightVM has no check for, over all sites; most urgent first.
+         */
+        get: operations["gaps_api_rapid7_gaps_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/rapid7/gaps/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Gaps
+         * @description The same list as CSV for Excel in German (semicolons, decimal commas, UTF-8 with a byte order
+         *     mark): a row per CVE with all its software and sites, and a link to its lookup.
+         */
+        get: operations["export_gaps_api_rapid7_gaps_export_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/vulnerabilities/{vuln_id}": {
         parameters: {
             query?: never;
@@ -1202,6 +1284,87 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/news": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * News
+         * @description What the press wrote about in the last ``hours``: announcements and mentions, newest first.
+         */
+        get: operations["news_api_news_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/news/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Setup
+         * @description The sites the board reads with what each brought, the shared mailboxes of the news mail, and the
+         *     last mails (admins).
+         */
+        get: operations["setup_api_news_setup_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/news/mailboxes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Mailbox
+         * @description Add a shared mailbox for the mail about new announcements (admins). Its mail names no site.
+         */
+        post: operations["add_mailbox_api_news_mailboxes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/news/mailboxes/{mailbox_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Mailbox
+         * @description Take a shared mailbox off the list (admins).
+         */
+        delete: operations["remove_mailbox_api_news_mailboxes__mailbox_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1804,6 +1967,11 @@ export interface components {
             added: number;
             /** Removed */
             removed: number;
+            /**
+             * Replaced
+             * @default 0
+             */
+            replaced: number;
             /** Missing */
             missing: number;
             /** Message */
@@ -1999,6 +2167,16 @@ export interface components {
             language: "en" | "de";
             /** Scopes */
             scopes: components["schemas"]["MailScopeOut"][];
+            /**
+             * News
+             * @default false
+             */
+            news: boolean;
+            /**
+             * News Hours
+             * @default 7-18
+             */
+            news_hours: string;
         };
         /** MemberOut */
         MemberOut: {
@@ -2055,6 +2233,210 @@ export interface components {
             exploitability: string;
             /** Month */
             month: string;
+        };
+        /** NewsArticleOut */
+        NewsArticleOut: {
+            /** Feed */
+            feed: string;
+            /** Site */
+            site: string;
+            /** Title */
+            title: string;
+            /** Link */
+            link: string;
+            /** Published */
+            published: string | null;
+            /** Language */
+            language: string;
+            /** Kind */
+            kind: string;
+            /** Text Fetched */
+            text_fetched: boolean;
+            /**
+             * By Title
+             * @default false
+             */
+            by_title: boolean;
+        };
+        /**
+         * NewsFeedOut
+         * @description A site the board reads, and what its feed brought in the last thirty days.
+         */
+        NewsFeedOut: {
+            /** Name */
+            name: string;
+            /** Title */
+            title: string;
+            /** Language */
+            language: string;
+            /** Kind */
+            kind: string;
+            /** Reads Articles */
+            reads_articles: boolean;
+            /** Counts */
+            counts: boolean;
+            /** Articles */
+            articles: number;
+            /** Read */
+            read: number;
+            /** With Cve */
+            with_cve: number;
+            /** Newest */
+            newest: string | null;
+            /** Problem */
+            problem: string | null;
+        };
+        /**
+         * NewsFindingsOut
+         * @description The caller's open findings of the CVE in one site.
+         */
+        NewsFindingsOut: {
+            /** Site */
+            site: string;
+            /** Name */
+            name: string;
+            /** Open */
+            open: number;
+        };
+        /**
+         * NewsItemOut
+         * @description A CVE the press writes about, a notice of an authority without a CVE, or a story without one that
+         *     two sites or more tell and that software of the caller carries the name of.
+         */
+        NewsItemOut: {
+            /** Key */
+            key: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "cve" | "notice" | "story";
+            /** Cve Id */
+            cve_id: string | null;
+            /** Label */
+            label?: string | null;
+            /** Title */
+            title: string;
+            /** Cvss Score */
+            cvss_score: number | null;
+            /** Cvss Severity */
+            cvss_severity: string | null;
+            /** Epss */
+            epss: number | null;
+            /** Kev */
+            kev: boolean;
+            /**
+             * First Seen
+             * Format: date-time
+             */
+            first_seen: string;
+            /**
+             * Last Seen
+             * Format: date-time
+             */
+            last_seen: string;
+            /** Sites */
+            sites: string[];
+            /** Articles */
+            articles: components["schemas"]["NewsArticleOut"][];
+            /** Findings */
+            findings: components["schemas"]["NewsFindingsOut"][];
+            /** Software */
+            software?: components["schemas"]["NewsSoftwareOut"][];
+            /** Announcement */
+            announcement: boolean;
+        };
+        /** NewsMailChoice */
+        NewsMailChoice: {
+            /** News */
+            news: boolean;
+        };
+        /**
+         * NewsMailOut
+         * @description One hour's mail about new announcements.
+         */
+        NewsMailOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Status */
+            status: string;
+            /** Recipients */
+            recipients: number;
+            /** Refused */
+            refused: number;
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Error */
+            error: string | null;
+        };
+        /** NewsMailboxIn */
+        NewsMailboxIn: {
+            /** Address */
+            address: string;
+            /**
+             * Language
+             * @default en
+             * @enum {string}
+             */
+            language: "en" | "de";
+        };
+        /** NewsMailboxOut */
+        NewsMailboxOut: {
+            /** Id */
+            id: number;
+            /** Address */
+            address: string;
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "en" | "de";
+        };
+        /** NewsOut */
+        NewsOut: {
+            /** Hours */
+            hours: number;
+            /** All Sites */
+            all_sites: boolean;
+            /** Announcements */
+            announcements: components["schemas"]["NewsItemOut"][];
+            /** Mentions */
+            mentions: components["schemas"]["NewsItemOut"][];
+        };
+        /**
+         * NewsSetupOut
+         * @description The admins' view of the news: the sites read, and who gets the mail.
+         */
+        NewsSetupOut: {
+            /** Feeds */
+            feeds: components["schemas"]["NewsFeedOut"][];
+            /** Mailboxes */
+            mailboxes: components["schemas"]["NewsMailboxOut"][];
+            /** Subscribers */
+            subscribers: number;
+            /** Hours */
+            hours: string;
+            /** Relay */
+            relay: boolean;
+            /** Mails */
+            mails: components["schemas"]["NewsMailOut"][];
+        };
+        /**
+         * NewsSoftwareOut
+         * @description Software in one of the caller's sites that carries a story's name.
+         */
+        NewsSoftwareOut: {
+            /** Site */
+            site: string;
+            /** Name */
+            name: string;
+            /** Entries */
+            entries: number;
         };
         /** NoiseFilterIn */
         NoiseFilterIn: {
@@ -2381,6 +2763,71 @@ export interface components {
             first_found: string | null;
             /** Exploits */
             exploits: string[];
+        };
+        /**
+         * Rapid7GapOut
+         * @description A CVE with open findings that InsightVM has no check for, over all sites (admins).
+         */
+        Rapid7GapOut: {
+            /** Vuln Id */
+            vuln_id: string;
+            /** Title */
+            title: string | null;
+            /**
+             * Priority
+             * @enum {string}
+             */
+            priority: "P1" | "P2" | "P3" | "P4";
+            /**
+             * Confidence
+             * @enum {string}
+             */
+            confidence: "confirmed" | "probable" | "possible";
+            /** Kev */
+            kev: boolean;
+            /** Cvss Score */
+            cvss_score: number | null;
+            /** Cvss Severity */
+            cvss_severity: string | null;
+            /** Epss */
+            epss: number | null;
+            /** Published */
+            published: string | null;
+            /** Software */
+            software: string[];
+            /** Software Total */
+            software_total: number;
+            /** Sites */
+            sites: components["schemas"]["Rapid7GapSiteOut"][];
+            /** Findings */
+            findings: number;
+            /** Installations */
+            installations: number;
+        };
+        /**
+         * Rapid7GapSiteOut
+         * @description A site's open findings of a CVE that InsightVM has no check for.
+         */
+        Rapid7GapSiteOut: {
+            /** Site */
+            site: string;
+            /** Name */
+            name: string;
+            /** Findings */
+            findings: number;
+            /** Installations */
+            installations: number;
+        };
+        /** Rapid7GapsOut */
+        Rapid7GapsOut: {
+            /** Loaded */
+            loaded: boolean;
+            /** Total */
+            total: number;
+            /** Findings */
+            findings: number;
+            /** Items */
+            items: components["schemas"]["Rapid7GapOut"][];
         };
         /** Rapid7GroupOut */
         Rapid7GroupOut: {
@@ -4612,6 +5059,7 @@ export interface operations {
                 source?: string | null;
                 fix?: ("available" | "none") | null;
                 news_since?: string | null;
+                resolved_since?: string | null;
                 q?: string | null;
             };
             header?: never;
@@ -4659,6 +5107,7 @@ export interface operations {
                 source?: string | null;
                 fix?: ("available" | "none") | null;
                 news_since?: string | null;
+                resolved_since?: string | null;
                 q?: string | null;
             };
             header?: never;
@@ -4735,6 +5184,7 @@ export interface operations {
                 source?: string | null;
                 fix?: ("available" | "none") | null;
                 news_since?: string | null;
+                resolved_since?: string | null;
                 q?: string | null;
             };
             header?: never;
@@ -5177,6 +5627,70 @@ export interface operations {
             };
         };
     };
+    choose_news_mail_api_me_mail_news_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewsMailChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_news_mail_api_me_mail_news_preview_get: {
+        parameters: {
+            query?: {
+                hours?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailPreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     preview_digest_api_sites__slug__mail_preview_get: {
         parameters: {
             query?: {
@@ -5573,6 +6087,72 @@ export interface operations {
             };
         };
     };
+    gaps_api_rapid7_gaps_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                priority?: ("P1" | "P2" | "P3" | "P4") | null;
+                confidence?: ("confirmed" | "probable" | "possible") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rapid7GapsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_gaps_api_rapid7_gaps_export_csv_get: {
+        parameters: {
+            query?: {
+                priority?: ("P1" | "P2" | "P3" | "P4") | null;
+                confidence?: ("confirmed" | "probable" | "possible") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The CVEs without a check as CSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_vulnerability_api_vulnerabilities__vuln_id__get: {
         parameters: {
             query?: never;
@@ -5623,6 +6203,119 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AdvisoryOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    news_api_news_get: {
+        parameters: {
+            query?: {
+                hours?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    setup_api_news_setup_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewsSetupOut"];
+                };
+            };
+        };
+    };
+    add_mailbox_api_news_mailboxes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewsMailboxIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewsMailboxOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_mailbox_api_news_mailboxes__mailbox_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mailbox_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

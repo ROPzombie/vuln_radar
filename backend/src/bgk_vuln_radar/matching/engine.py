@@ -1,6 +1,9 @@
 """Matching a site's software against the vulnerability data, and keeping its findings.
 
-One run looks at all software of one site:
+One run looks at all software of one site, a batch of it at a time (``_batches``): each batch is
+looked up, decided, written and committed before the next is read. What a matching holds in memory
+is one batch, bounded by ``_BATCH_WEIGHT``, whatever the site's size (until 2026-12-09 it held the
+whole site: 4 GiB for one of 450,000 findings, which killed the worker). For each batch:
 
 1. **Keys.** A distro package is looked up only under its distribution's
    advisories for the machine's release: Ubuntu by its source package (from the
@@ -41,7 +44,10 @@ One run looks at all software of one site:
    line, only CVEs of the last 60 days or new in KEV make findings: whether a
    machine has the monthly update is Rapid7's question. The same holds for
    other Microsoft software whose verdict stays open because Microsoft names no
-   fixed build ("https://aka.ms/OfficeSecurityReleases"). Once InsightVM has
+   fixed build ("https://aka.ms/OfficeSecurityReleases"). And for the browsers
+   (``matching/browsers.py``), whatever the verdict: an outdated browser is
+   affected by every CVE since its build, in each of its versions on the site,
+   and one update resolves them all. Once InsightVM has
    had a check for such a CVE for a week before the site's last import and
    finds it on none of the machines, that is the answer (decided 2026-10-27:
    it found none of 354 such findings). A CVE that its vendor fixed in its own
@@ -79,21 +85,23 @@ import re
 import time
 import uuid
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
 import structlog
-from sqlalchemy import exists, func, select
+from sqlalchemy import CursorResult, case, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
-from bgk_vuln_radar.core.bulk import copy_rows, table_of, upsert_rows
+from bgk_vuln_radar.core import memory
+from bgk_vuln_radar.core.bulk import copy_rows, table_of, update_rows, upsert_rows
 from bgk_vuln_radar.identity.normalize import canonical_vendor
 from bgk_vuln_radar.identity.resolve import IDENTITY_VERSION, VIA, Resolver, identified_by_name
 from bgk_vuln_radar.inventory.noise import filtered
+from bgk_vuln_radar.matching.browsers import BROWSER_OUT_OF_WINDOW, is_browser
 from bgk_vuln_radar.matching.distros import (
     BY_ID,
     distro_of,
@@ -158,6 +166,16 @@ log = structlog.get_logger(__name__)
 DISTRO_FEEDS = {"ubuntu": UBUNTU_FEED, "oracle": "oracle_oval", "almalinux": "almalinux_oval"}
 _CHUNK = 5000
 _MAX_EVIDENCE = 10
+#: What a batch of a site's software may weigh (``_weights``): the affected-product rows under its entries'
+#: keys, each of which may become a match, and the findings its entries have. Measured 2026-12-09 on a site
+#: of 525,000 findings: the worker holds 0.3 GiB with it, where it held 2.9 GiB with the whole site.
+_BATCH_WEIGHT = 20_000
+#: Entries of a batch at most, however light: their IDs go into one query.
+_BATCH_ENTRIES = 2_000
+#: Vulnerabilities a matching remembers from batch to batch (``_Known``) before it starts afresh.
+_KNOWN_LIMIT = 200_000
+#: Why a finding resolves when its software entry is gone.
+REMOVED = "software removed"
 #: Kernels of particular hardware, which share version and flavour with the distribution's kernel
 #: (``linux-riscv`` runs as ``5.15.0-<abi>-generic`` too); the distribution's kernel is meant.
 _HARDWARE_KERNEL = re.compile(r"riscv|arm64|raspi|starfive|allwinner|xilinx|bluefield|nvidia")
@@ -251,6 +269,9 @@ class _Entry:
     #: Added or changed by hand or with a list, or moved to new exposures of its asset groups, since the last
     #: matching began: its new findings and raises are no news.
     quiet: bool = False
+    #: The import replaced its version since the last matching began: findings the new version is not
+    #: affected by resolve as "updated to ...".
+    replaced: bool = False
 
 
 @dataclass(slots=True)
@@ -258,6 +279,29 @@ class _Match:
     verdict: str
     confidence: str
     evidence: list[dict[str, Any]]
+
+
+@dataclass(slots=True)
+class _Known:
+    """What a matching has read about vulnerabilities, kept from batch to batch of one site: the entries of
+    one product follow each other, and each brings the same CVEs."""
+
+    facts: dict[str, Facts] = field(default_factory=dict)
+    rejected: set[str] = field(default_factory=set)
+    published: dict[str, datetime | None] = field(default_factory=dict)
+    #: InsightVM has a check for it.
+    checks: set[str] = field(default_factory=set)
+    #: Its vendor fixed it in its own service.
+    serviced: set[str] = field(default_factory=set)
+    #: The vulnerabilities each question was asked about: one the answer lacks has none.
+    asked: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
+
+    def new(self, question: str, vuln_ids: Iterable[str]) -> list[str]:
+        """Of ``vuln_ids``, those ``question`` was not asked about yet; from now on it was."""
+        asked = self.asked[question]
+        new = sorted(set(vuln_ids) - asked)
+        asked.update(new)
+        return new
 
 
 def _chunks[T](items: Sequence[T]) -> Iterable[Sequence[T]]:
@@ -294,6 +338,7 @@ async def _entries(
                 Software.is_os,
                 Software.installations,
                 Software.changed_at,
+                Software.replaced_at,
                 Software.type,
                 Software.family,
             ).where(Software.site_id == site_id)
@@ -308,6 +353,7 @@ async def _entries(
     for row in rows:
         entry = _Entry(row.id, row.vendor, row.product, row.version, row.platform, row.exposure, row.installations)
         entry.quiet = row.changed_at is not None and quiet_since is not None and row.changed_at >= quiet_since
+        entry.replaced = row.replaced_at is not None and quiet_since is not None and row.replaced_at >= quiet_since
         entries.append(entry)
         if filtered(row.type, row.family, noise):
             entry.via = "filtered"
@@ -436,6 +482,66 @@ async def _resolve_kernels(db: AsyncSession, images: list[tuple[_Entry, str, str
             entry.superseded = True
         else:
             entry.kernels.append((release, name, f"0:{version}-{number}"))
+
+
+async def _weights(db: AsyncSession, site_id: uuid.UUID, entries: list[_Entry]) -> dict[uuid.UUID, int]:
+    """What matching each entry brings into memory: the affected-product rows under its keys (each may become
+    a match) and the findings it has, resolved ones included. Counted, not read."""
+    by_type: dict[str, set[str]] = defaultdict(set)
+    for entry in entries:
+        for key_type, key in entry.lookups:
+            by_type[key_type].add(key)
+    rows: dict[tuple[str, str], int] = {}
+    for key_type, keys in by_type.items():
+        for chunk in _chunks(sorted(keys)):
+            under_keys = await db.execute(
+                select(VulnAffected.key, func.count())
+                .where(VulnAffected.key_type == key_type, VulnAffected.key.in_(chunk))
+                .group_by(VulnAffected.key)
+            )
+            rows.update({(key_type, key): count for key, count in under_keys})
+    kernels: dict[tuple[str, str], int] = {}
+    if releases := sorted({release for entry in entries for release, _, _ in entry.kernels}):
+        of_kernels = await db.execute(
+            select(KernelAffected.release, KernelAffected.kernel, func.count())
+            .where(KernelAffected.release.in_(releases))
+            .group_by(KernelAffected.release, KernelAffected.kernel)
+        )
+        kernels = {(release, kernel): count for release, kernel, count in of_kernels}
+    of_entries = await db.execute(
+        select(Finding.software_id, func.count())
+        .where(Finding.site_id == site_id, Finding.software_id.is_not(None))
+        .group_by(Finding.software_id)
+    )
+    findings: dict[uuid.UUID | None, int] = {software_id: count for software_id, count in of_entries}
+    return {
+        entry.id: sum(rows.get(lookup, 0) for lookup in entry.lookups)
+        + sum(kernels.get((release, kernel), 0) for release, kernel, _ in entry.kernels)
+        + findings.get(entry.id, 0)
+        for entry in entries
+    }
+
+
+def _batches(entries: list[_Entry], weights: Mapping[uuid.UUID, int]) -> Iterator[list[_Entry]]:
+    """The entries in batches of at most ``_BATCH_WEIGHT`` and ``_BATCH_ENTRIES`` entries; an entry that
+    weighs more by itself (an old browser with every CVE since its build) is a batch of its own. Entries
+    looked up under the same key follow each other: their rows are read once, and the vulnerabilities
+    they share are known from the batch before (``_Known``)."""
+
+    def lookup(entry: _Entry) -> tuple[list[tuple[str, str]], list[tuple[str, str, str]], str]:
+        return sorted(entry.lookups), sorted(entry.kernels), entry.id.hex
+
+    batch: list[_Entry] = []
+    weight = 0
+    for entry in sorted(entries, key=lookup):
+        heavy = weights.get(entry.id, 0)
+        if batch and (weight + heavy > _BATCH_WEIGHT or len(batch) >= _BATCH_ENTRIES):
+            yield batch
+            batch, weight = [], 0
+        batch.append(entry)
+        weight += heavy
+    if batch:
+        yield batch
 
 
 async def _statements(db: AsyncSession, entries: list[_Entry]) -> dict[tuple[str, str], list[tuple[str, Statement]]]:
@@ -683,8 +789,33 @@ async def _facts(
     return facts, rejected, {vuln_id: row.published_at for vuln_id, row in rows.items()}
 
 
+async def _learn(db: AsyncSession, known: _Known, vuln_ids: Iterable[str]) -> None:
+    """Read the facts of the vulnerabilities among ``vuln_ids`` that an earlier batch did not bring."""
+    if new := known.new("facts", vuln_ids):
+        facts, rejected, published = await _facts(db, new)
+        known.facts.update(facts)
+        known.rejected.update(rejected)
+        known.published.update(published)
+
+
+async def _owners(db: AsyncSession, site_id: uuid.UUID) -> dict[uuid.UUID, set[uuid.UUID]]:
+    """The teams that own each software entry of the site."""
+    owners: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+    owned = await db.execute(
+        select(SoftwareTeam.software_id, SoftwareTeam.team_id)
+        .join(Software, Software.id == SoftwareTeam.software_id)
+        .where(Software.site_id == site_id)
+    )
+    for software_id, team_id in owned:
+        owners[software_id].add(team_id)
+    return owners
+
+
 async def _confirm_by_rapid7(
-    db: AsyncSession, site_id: uuid.UUID, matches: dict[tuple[uuid.UUID, str], _Match]
+    db: AsyncSession,
+    site_id: uuid.UUID,
+    matches: dict[tuple[uuid.UUID, str], _Match],
+    owners: Mapping[uuid.UUID, set[uuid.UUID]],
 ) -> None:
     """Confirm what InsightVM finds on the machines of the teams that own the software (of the site, if none)."""
     cves = sorted({vuln_id for _, vuln_id in matches})
@@ -705,14 +836,6 @@ async def _confirm_by_rapid7(
         on_team.update({(cve, team): ids for cve, team, ids in teams})
     if not on_site:
         return
-    owners: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
-    owned = await db.execute(
-        select(SoftwareTeam.software_id, SoftwareTeam.team_id)
-        .join(Software, Software.id == SoftwareTeam.software_id)
-        .where(Software.site_id == site_id)
-    )
-    for software_id, team_id in owned:
-        owners[software_id].add(team_id)
     for (software_id, cve), match in matches.items():
         if cve not in on_site:
             continue
@@ -737,18 +860,21 @@ async def _out_of_window(
     db: AsyncSession, entries: list[_Entry], matches: dict[tuple[uuid.UUID, str], _Match]
 ) -> dict[tuple[uuid.UUID, str], str]:
     """Matches whose CVE is older than the window, and not new in KEV either, with the reason: on a
-    Windows build line, and open verdicts on other Microsoft software (no fixed build named)."""
+    Windows build line, on a browser, and open verdicts on other Microsoft software (no fixed build named)."""
     reasons: dict[uuid.UUID, str] = {}
     for entry in entries:
         if entry.windows is not None:
             if not entry.windows.exact:
                 reasons[entry.id] = OUT_OF_WINDOW
+        elif is_browser(entry.lookups):  # before Microsoft's rule: Edge names its fixed versions
+            reasons[entry.id] = BROWSER_OUT_OF_WINDOW
         elif canonical_vendor(entry.vendor) == "microsoft":
             reasons[entry.id] = MICROSOFT_OUT_OF_WINDOW
+    whatever_the_verdict = (OUT_OF_WINDOW, BROWSER_OUT_OF_WINDOW)
     pairs = [
         pair
         for pair, match in matches.items()
-        if reasons.get(pair[0]) == OUT_OF_WINDOW or (pair[0] in reasons and match.verdict == UNKNOWN)
+        if reasons.get(pair[0]) in whatever_the_verdict or (pair[0] in reasons and match.verdict == UNKNOWN)
     ]
     since = utcnow() - WINDOW
     recent: set[str] = set()
@@ -767,11 +893,15 @@ async def _out_of_window(
 
 
 async def _left_to_rapid7(
-    db: AsyncSession, site_id: uuid.UUID, entries: list[_Entry], matches: dict[tuple[uuid.UUID, str], _Match]
+    db: AsyncSession,
+    entries: list[_Entry],
+    matches: dict[tuple[uuid.UUID, str], _Match],
+    imported: datetime | None,
 ) -> dict[tuple[uuid.UUID, str], str]:
     """Open verdicts the radar leaves to InsightVM (a Windows build line, Microsoft software without a fixed
-    build) that InsightVM has answered: it had a check for the CVE a week before the site's last import, and
-    finds it on none of the machines whose detections would have confirmed the match (``_confirm_by_rapid7``)."""
+    build) that InsightVM has answered: it had a check for the CVE a week before the site's last import
+    (``imported``), and finds it on none of the machines whose detections would have confirmed the match
+    (``_confirm_by_rapid7``)."""
     left = {
         entry.id
         for entry in entries
@@ -779,7 +909,6 @@ async def _left_to_rapid7(
         or (entry.windows is None and canonical_vendor(entry.vendor) == "microsoft")
     }
     pairs = [pair for pair, match in matches.items() if pair[0] in left and match.verdict == UNKNOWN]
-    imported = await db.scalar(select(func.max(Rapid7Detection.imported_at)).where(Rapid7Detection.site_id == site_id))
     if not pairs or imported is None:  # no InsightVM data for the site: nothing to go by
         return {}
     settled = (imported - CHECK_SETTLED).date()
@@ -797,20 +926,19 @@ async def _left_to_rapid7(
 
 
 async def _fixed_in_service(
-    db: AsyncSession, matches: dict[tuple[uuid.UUID, str], _Match]
+    db: AsyncSession, matches: dict[tuple[uuid.UUID, str], _Match], known: _Known
 ) -> dict[tuple[uuid.UUID, str], str]:
     """Open verdicts on CVEs that the vendor fixed in its own service (``FIXED_IN_SERVICE``)."""
     pairs = [pair for pair, match in matches.items() if match.verdict == UNKNOWN]
-    fixed: set[str] = set()
-    for chunk in _chunks(sorted({vuln_id for _, vuln_id in pairs})):
-        fixed.update(
+    for chunk in _chunks(known.new("serviced", (vuln_id for _, vuln_id in pairs))):
+        known.serviced.update(
             await db.scalars(
                 select(Vulnerability.id).where(
                     Vulnerability.id.in_(chunk), Vulnerability.description.regexp_match(_SERVICE_FIXED, flags="i")
                 )
             )
         )
-    return {pair: FIXED_IN_SERVICE for pair in pairs if pair[1] in fixed}
+    return {pair: FIXED_IN_SERVICE for pair in pairs if pair[1] in known.serviced}
 
 
 _FINDING_COLUMNS = (
@@ -833,6 +961,9 @@ _FINDING_COLUMNS = (
     "triaged_at",
     "review_by",
     "is_baseline",
+    "in_kev",
+    "detected",
+    "rapid7_checks",
     "first_seen",
     "last_matched",
     "resolved_at",
@@ -847,13 +978,15 @@ _FACTS = (
     "priority",
     "priority_reason",
     "evidence",
+    "in_kev",
+    "detected",
+    "rapid7_checks",
 )
 #: What a matching decides of a finding that exists (``_write``); its triage and whether it was news
 #: stay as they are in the table, also when someone changed them after the matching read the findings.
 _UPDATED = (*_FACTS, "last_matched")
 #: A finding that applies again starts afresh: the triage of before was about what then applied.
 _REOPENED = (*_UPDATED, "status", "status_reason", "resolved_at", "triaged_by", "triaged_at", "review_by")
-_RESOLVED = ("status", "status_reason", "resolved_at")
 #: News raised a finding with an accepted risk to P1 or P2: the acceptance ends (``triage.py``).
 _ACCEPTANCE_ENDED = (*_UPDATED, "status", "status_reason", "review_by", "triaged_by", "triaged_at")
 _NO_TRIAGE = {"triaged_by": None, "triaged_at": None, "review_by": None}
@@ -978,35 +1111,42 @@ async def _write(
     site_id: uuid.UUID,
     entries: list[_Entry],
     matches: dict[tuple[uuid.UUID, str], _Match],
-    facts: dict[str, Facts],
-    rejected: set[str],
+    known: _Known,
     *,
     known_feeds: frozenset[str] | None,
     left_out: dict[tuple[uuid.UUID, str], str],
     identity: tuple[bool, datetime | None] = (False, None),
     feeds: Mapping[str, str | None] | None = None,
-    published: dict[str, datetime | None] | None = None,
+    detected: Collection[str] = frozenset(),
 ) -> tuple[int, int, int]:
-    """Bring the site's findings in line with ``matches``, and record the news; returns how many findings
-    are new, how many resolved, and how many events were recorded.
+    """Bring the findings of ``entries`` (a batch of the site's software) in line with ``matches``, all the
+    matches of these entries, and record the news; returns how many findings are new, how many resolved,
+    and how many events were recorded.
+
+    ``known``: the vulnerabilities' facts, the rejected ones, when each was published, and those InsightVM
+    has a check for. ``detected``: the CVEs InsightVM detects on the site's machines. With KEV, the last
+    two are stored on each finding, for the pages' counts and filters.
 
     ``known_feeds``: the feeds the site's last matching had, None for its first matching; ``feeds``: the
-    feeds with data now, with their tags (None: not settled). ``published``: when each vulnerability was
-    published.
+    feeds with data now, with their tags (None: not settled).
     ``identity``: whether identity resolution changed since the last matching, and when that was.
-    ``left_out``: matches left out, with the reason: their age (Microsoft's monthly updates), InsightVM's
-    answer, the vendor's service.
+    ``left_out``: matches left out, with the reason: their age (Microsoft's monthly updates, a browser's
+    CVEs), InsightVM's answer, the vendor's service.
     """
     now = utcnow()
-    columns = [getattr(Finding, name) for name in _FINDING_COLUMNS]
-    existing = {
-        row.id: dict(row._mapping) for row in await db.execute(select(*columns).where(Finding.site_id == site_id))
-    }
-    by_pair = {(row["software_id"], row["vuln_id"]): row for row in existing.values() if row["software_id"]}
+    facts, rejected, published, checks = known.facts, known.rejected, known.published, known.checks
+    # A resolved finding's evidence is not read: one that applies again gets the evidence of now.
+    evidence = case((Finding.status != "resolved", Finding.evidence), else_=None).label("evidence")
+    columns = [evidence if name == "evidence" else getattr(Finding, name) for name in _FINDING_COLUMNS]
+    existing: dict[uuid.UUID, dict[str, Any]] = {}
+    for chunk in _chunks([entry.id for entry in entries]):
+        rows = await db.execute(select(*columns).where(Finding.site_id == site_id, Finding.software_id.in_(chunk)))
+        existing.update({row.id: dict(row._mapping) for row in rows})
+    by_pair = {(row["software_id"], row["vuln_id"]): row for row in existing.values()}
     by_id = {entry.id: entry for entry in entries}
     changed: dict[tuple[str, ...], list[dict[str, Any]]] = defaultdict(list)  # by what the matching decides
     events: list[dict[str, Any]] = []
-    new = resolved = 0
+    new = 0
     for (software_id, vuln_id), match in matches.items():
         entry = by_id[software_id]
         assessment = assess(match.confidence, facts.get(vuln_id, Facts()), entry.exposure)
@@ -1024,6 +1164,9 @@ async def _write(
             "priority": level,
             "priority_reason": reason,
             "evidence": match.evidence,
+            "in_kev": facts.get(vuln_id, Facts()).kev,
+            "detected": vuln_id in detected,
+            "rapid7_checks": vuln_id in checks,
         }
         row = by_pair.get((software_id, vuln_id))
         if row is None:
@@ -1059,7 +1202,7 @@ async def _write(
                 and _level(level) < _level(row["priority"])
                 and row["status"] not in _SETTLED
                 and not entry.quiet
-                and _raised_by_news(assessment.cause, (published or {}).get(vuln_id), known_feeds, feeds or {}, now)
+                and _raised_by_news(assessment.cause, published.get(vuln_id), known_feeds, feeds or {}, now)
             )
             if known_feeds is not None and row["status"] not in _SETTLED:
                 events += _new_facts(site_id, row, match, level, reason, now, known_feeds, feeds or {})
@@ -1070,34 +1213,48 @@ async def _write(
                 changed[_ACCEPTANCE_ENDED].append({**row, **current, **ended, "last_matched": now})
             else:
                 changed[_UPDATED].append({**row, **current, "last_matched": now})
+    gone: list[dict[str, Any]] = []
     for row in existing.values():
-        if row["status"] == "resolved" or (row["software_id"], row["vuln_id"]) in matches:
+        pair = (row["software_id"], row["vuln_id"])
+        if row["status"] == "resolved" or pair in matches:
             continue
-        if row["software_id"] is None or row["software_id"] not in by_id:
-            reason = "software removed"
-        elif by_id[row["software_id"]].superseded:
+        entry = by_id[row["software_id"]]
+        if entry.superseded:
             reason = "a newer kernel is installed"
-        elif by_id[row["software_id"]].via == "filtered":
+        elif entry.via == "filtered":
             reason = FILTERED
-        elif by_id[row["software_id"]].via == "ignored":
+        elif entry.via == "ignored":
             reason = IGNORED
-        elif by_id[row["software_id"]].via == "excluded":
+        elif entry.via == "excluded":
             reason = EXCLUDED
-        elif by_id[row["software_id"]].via == "duplicate":
+        elif entry.via == "duplicate":
             reason = DUPLICATE
         elif row["vuln_id"] in rejected:
             reason = "vulnerability rejected"
-        elif (row["software_id"], row["vuln_id"]) in left_out:
-            reason = left_out[(row["software_id"], row["vuln_id"])]
+        elif pair in left_out:
+            reason = left_out[pair]
+        elif entry.replaced:
+            reason = f"updated to {entry.version}"
         else:
             reason = "no longer affected"
-        resolved += 1
-        changed[_RESOLVED].append({**row, "status": "resolved", "status_reason": reason, "resolved_at": now})
-    for decided, rows in changed.items():
-        full = [{c: row[c] for c in _FINDING_COLUMNS} for row in rows]
-        await upsert_rows(db, table_of(Finding), full, key="id", update=decided)
+        gone.append({"id": row["id"], "status": "resolved", "status_reason": reason, "resolved_at": now})
+    for decided, changes in changed.items():
+        await upsert_rows(db, table_of(Finding), changes, key="id", update=decided)
+    # Nothing but the three columns: a resolved finding keeps what it said.
+    await update_rows(db, table_of(Finding), gone, key="id")
     await copy_rows(db, table_of(FindingEvent), events)
-    return new, resolved, len(events)
+    return new, len(gone), len(events)
+
+
+async def _resolve_removed(db: AsyncSession, site_id: uuid.UUID) -> int:
+    """Resolve the findings of software the site no longer has (a finding outlives its entry, without it);
+    returns how many."""
+    removed = await db.execute(
+        update(Finding)
+        .where(Finding.site_id == site_id, Finding.software_id.is_(None), Finding.status != "resolved")
+        .values(status="resolved", status_reason=REMOVED, resolved_at=utcnow())
+    )
+    return removed.rowcount if isinstance(removed, CursorResult) else 0
 
 
 def _worth_a_finding(match: _Match, facts: Facts | None) -> bool:
@@ -1110,9 +1267,24 @@ def _worth_a_finding(match: _Match, facts: Facts | None) -> bool:
     )
 
 
+async def _rapid7_checks(db: AsyncSession, known: _Known, vuln_ids: Iterable[str]) -> None:
+    """Learn which of ``vuln_ids`` InsightVM has a check for (``api/rapid7_coverage.py`` counts and filters by
+    this fact, and by whether it detects the CVE on the site's machines)."""
+    for chunk in _chunks(known.new("checks", vuln_ids)):
+        known.checks.update(
+            await db.scalars(select(Rapid7VulnerabilityCve.cve_id).where(Rapid7VulnerabilityCve.cve_id.in_(chunk)))
+        )
+
+
 async def match_site(sessionmaker: async_sessionmaker[AsyncSession], site_id: uuid.UUID) -> MatchSummary:
-    """Match one site's software and update its findings."""
+    """Match one site's software and update its findings, a batch of the software at a time (``_batches``).
+
+    Each batch is committed by itself. A matching that stops midway (the worker was stopped) leaves the
+    batches it wrote; the site's record (``SiteMatch``) is written last, so the next matching decides by
+    the same last matching what is news, finds those batches as they are, and does the rest.
+    """
     started = time.monotonic()
+    memory.reset_peak()
     async with sessionmaker() as db:
         site = await db.get(Site, site_id)
         if site is None:  # deleted while the job waited
@@ -1124,41 +1296,64 @@ async def match_site(sessionmaker: async_sessionmaker[AsyncSession], site_id: uu
         known_feeds = None if previous is None or baseline else frozenset(previous.feeds)
         since = previous.matched_at if previous is not None else None
         identity = (previous is not None and previous.identity < IDENTITY_VERSION, since)
-        feeds = await _feeds_with_data(db)
+        before = await _feeds_with_data(db)
         # An entry changed while the last matching ran may have been read by it, or not.
         began = previous.matched_at - timedelta(milliseconds=previous.took_ms) if previous is not None else None
         entries = await _entries(db, site_id, began, site.noise_filter)
-        matches = _evaluate(entries, await _statements(db, entries), await _kernel_rows(db, entries))
-        facts, rejected, published = await _facts(db, sorted({vuln_id for _, vuln_id in matches}))
-        aged = await _out_of_window(db, entries, matches)
-        matches = {
-            pair: match
-            for pair, match in matches.items()
-            if pair[1] not in rejected
-            and pair[1] in facts
-            and pair not in aged
-            and _worth_a_finding(match, facts.get(pair[1]))
-        }
-        await _confirm_by_rapid7(db, site_id, matches)
-        checked = await _left_to_rapid7(db, site_id, entries, matches)
-        serviced = await _fixed_in_service(db, matches)
-        matches = {pair: match for pair, match in matches.items() if pair not in checked and pair not in serviced}
-        feeds = _settled(feeds, await _feeds_with_data(db))
-        new, resolved, news = await _write(
-            db,
-            site_id,
-            entries,
-            matches,
-            facts,
-            rejected,
-            known_feeds=known_feeds,
-            left_out={**aged, **checked, **serviced},
-            identity=identity,
-            feeds=feeds,
-            published=published,
+        owners = await _owners(db, site_id)
+        imported = await db.scalar(
+            select(func.max(Rapid7Detection.imported_at)).where(Rapid7Detection.site_id == site_id)
         )
+        detected = set(await db.scalars(select(Rapid7Detection.cve_id).where(Rapid7Detection.site_id == site_id)))
+        known = _Known()
+        findings = new = resolved = news = batches = 0
+        left: dict[str, int] = defaultdict(int)
+        for batch in _batches(entries, await _weights(db, site_id, entries)):
+            if len(known.asked["facts"]) > _KNOWN_LIMIT:
+                known = _Known()
+            matches = _evaluate(batch, await _statements(db, batch), await _kernel_rows(db, batch))
+            await _learn(db, known, (vuln_id for _, vuln_id in matches))
+            aged = await _out_of_window(db, batch, matches)
+            matches = {
+                pair: match
+                for pair, match in matches.items()
+                if pair[1] not in known.rejected
+                and pair[1] in known.facts
+                and pair not in aged
+                and _worth_a_finding(match, known.facts.get(pair[1]))
+            }
+            await _confirm_by_rapid7(db, site_id, matches, owners)
+            checked = await _left_to_rapid7(db, batch, matches, imported)
+            serviced = await _fixed_in_service(db, matches, known)
+            matches = {pair: match for pair, match in matches.items() if pair not in checked and pair not in serviced}
+            await _rapid7_checks(db, known, (vuln_id for _, vuln_id in matches))
+            written = await _write(
+                db,
+                site_id,
+                batch,
+                matches,
+                known,
+                known_feeds=known_feeds,
+                left_out={**aged, **checked, **serviced},
+                identity=identity,
+                # As they are after this batch's data was read: a normalisation of all records since the
+                # matching began makes what the batch found a correction.
+                feeds=_settled(before, await _feeds_with_data(db)),
+                detected=detected,
+            )
+            await db.commit()
+            findings += len(matches)
+            new, resolved, news = new + written[0], resolved + written[1], news + written[2]
+            browsers = sum(1 for reason in aged.values() if reason == BROWSER_OUT_OF_WINDOW)
+            left["browsers"] += browsers
+            left["aged"] += len(aged) - browsers
+            left["checked"] += len(checked)
+            left["serviced"] += len(serviced)
+            batches += 1
+        resolved += await _resolve_removed(db, site_id)
+        feeds = _settled(before, await _feeds_with_data(db))
         took_ms = int((time.monotonic() - started) * 1000)
-        summary = MatchSummary(site_id, len(entries), len(matches), new, resolved, took_ms, news)
+        summary = MatchSummary(site_id, len(entries), findings, new, resolved, took_ms, news)
         values = {
             "matched_at": utcnow(),
             "software": summary.software,
@@ -1175,9 +1370,13 @@ async def match_site(sessionmaker: async_sessionmaker[AsyncSession], site_id: uu
     log.info(
         "match.finished",
         baseline=baseline,
-        microsoft_out_of_window=len(aged),
-        left_to_rapid7=len(checked),
-        fixed_in_service=len(serviced),
+        microsoft_out_of_window=left["aged"],
+        browsers_out_of_window=left["browsers"],
+        left_to_rapid7=left["checked"],
+        fixed_in_service=left["serviced"],
+        batches=batches,
+        # The most the worker held while this site was matched (with what ran beside it): see ``core/memory.py``.
+        peak_mib=memory.peak_mib(),
         **summary.as_dict(),
     )
     return summary

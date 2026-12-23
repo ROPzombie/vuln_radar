@@ -211,6 +211,7 @@ async def test_sources_api_shows_health_and_queues_runs(
         ("euvd", "never_run"),
         ("bsi_wid", "never_run"),
         ("msrc", "never_run"),
+        ("news", "never_run"),
     ]
     # NVD's terms ask applications to show this; ENISA's EUVD and BSI are named as the source of their data.
     assert {s["name"]: s["notice"] for s in sources if s["notice"]} == {

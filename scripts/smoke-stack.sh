@@ -127,7 +127,7 @@ if ! compose build --progress plain >"$work/build.log" 2>&1; then
     tail -n 80 "$work/build.log"
     die "the build failed (output above)"
 fi
-for image in bgk-vuln-radar:smoke bgk-vuln-radar-ui:smoke; do
+for image in bgk-vuln-radar:smoke bgk-vuln-radar-ui:smoke bgk-vuln-radar-db:smoke; do
     docker image ls --format 'built {{.Repository}}:{{.Tag}} ({{.Size}})' "$image"
 done
 # --no-build: the images were just built (migrate would otherwise build again on every up).
@@ -167,8 +167,25 @@ asset="$(curl -sk -m 10 "https://127.0.0.1:$port/" | grep -o '/assets/[^"]*\.js'
 check "index.html names a built asset" [ -n "$asset" ]
 [ -z "$asset" ] || check "the asset is served: $asset" expect_http "$asset" 200
 # The CLI in the backend image, and the schema check against the migrated database.
-check "the CLI runs in the image" compose exec -T api bgk-vuln-radar --help >/dev/null
-check "the migrated schema matches the code" compose exec -T worker bgk-vuln-radar check-schema >/dev/null
+# (quiet: the command's output is dropped, not the check's own line.)
+quiet() { "$@" >/dev/null; }
+check "the CLI runs in the image" quiet compose exec -T api bgk-vuln-radar --help
+check "the migrated schema matches the code" quiet compose exec -T worker bgk-vuln-radar check-schema
+# What a monitoring system asks (scripts/checkmk-radar.sh): a line for the feeds and one for the matching.
+# The feeds' state is not checked: this stack has no Rapid7 key, and that feed fails as soon as it has run.
+health="$(compose exec -T worker bgk-vuln-radar health || true)"
+answers() { [ "$(printf '%s\n' "$health" | grep -c "^$1 ")" = 1 ]; }
+check "the health command answers for the feeds" answers '[0-2] feeds'
+check "the health command finds no site's matching overdue" answers '0 matching'
+# The database is the image built from db/Dockerfile (the official one with Alpine's updates).
+check "the database runs the image built here" [ "$(docker inspect -f '{{.Config.Image}}' "$(compose ps -q db)")" = bgk-vuln-radar-db:smoke ]
+# A container that outgrows its memory limit is ended at once and does not swap first.
+swapping=""
+for id in $(compose ps -q); do
+    read -r name memory swap <<<"$(docker inspect -f '{{.Name}} {{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}' "$id")"
+    [ "$memory" != 0 ] && [ "$memory" = "$swap" ] || swapping="$swapping ${name#/}"
+done
+check "every container's swap limit is its memory limit${swapping:+ (not:$swapping)}" [ -z "$swapping" ]
 # Containers of the image run as the app user with a read-only root file system.
 check "api runs as the app user (10010)" [ "$(compose exec -T api id -u)" = 10010 ]
 check "the image's files cannot be changed" compose exec -T api sh -c '! touch /opt/venv/x 2>/dev/null'

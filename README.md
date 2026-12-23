@@ -55,7 +55,7 @@ Oracle Linux and AlmaLinux from their OVAL files, for the releases on the sites'
 the matcher compares each distro package only with its distribution's advisories (dpkg and
 RPM version rules, Ubuntu kernels by their ABI, Oracle's UEK streams), Windows itself by its
 build line (CVEs of the last 60 days), and other software by vendor and product with the CVE
-records' ranges. Findings per site with verdict, confidence, P1–P4 (KEV, EPSS, CVSS, SSVC,
+records' ranges (the browsers' CVEs for 60 days too: one update resolves thousands of them). Findings per site with verdict, confidence, P1–P4 (KEV, EPSS, CVSS, SSVC,
 exposure) and the statements that decided them; they follow every change of software or
 vulnerability data and resolve themselves with the reason. The
 **Findings** page lists them per site and team, **Lookup** shows which of your software a
@@ -86,8 +86,8 @@ the CVE list's normaliser reads Google's Chrome records right (they name the fix
 radar had missed Chrome's CVEs.
 
 **Phase 1, step 7 (done):** e-mail, opt-in: each user switches the weekday digest (07:00, the
-news since the last one: P1 and P2 listed by software entry with the version to update to, P3
-and P4 counted) and mails about new P1 findings on for their sites and teams, in English or
+news since the last one: P1 and P2 listed by software entry with the version to update to, a
+product's entries that the same update settles as one, P3 and P4 counted) and mails about new P1 findings on for their sites and teams, in English or
 German; site owners can add shared mailboxes. Sent through the SMTP relay from worker-egress;
 nothing goes out until the relay is configured.
 
@@ -116,7 +116,18 @@ CVE Microsoft has seen exploited is P1, "exploited (Microsoft)".
 **Phase 1, step 10d (done 2026-10-29):** Lookup of a BSI WID advisory by its ID: BSI's text, its CVEs
 with the caller's open findings of each, a link to BSI's portal; a finding's panel links BSI's advisories.
 
+**Phase 1, step 12 (done 2026-11-26):** the **News** page: what the IT security press
+(heise, golem, BleepingComputer, The Hacker News, The Register, SANS ISC, CISA) and BSI's
+IT-Sicherheitsmitteilungen write about, hourly; three sites or a BSI notice make an announcement; each
+CVE with KEV, CVSS, EPSS, the articles, and the caller's findings per site or "not in any inventory".
+Articles are read once, politely, for the IDs only (`cve-news-board.md`). A story without a CVE (a
+breach, a campaign) is an entry when two sites tell it and software of a site carries its name: which
+headlines belong together is read from the headlines (`backend/src/bgk_vuln_radar/news/stories.py`). A mail for those who switch it on (and for shared mailboxes the admins keep) tells what is
+announced for the first time: hourly on weekdays by day, with the reader's own findings; a story
+without a CVE only where their software carries its name (`backend/src/bgk_vuln_radar/notify/news.py`).
+
 **Phase 1, step 10e (done 2026-10-29):** Quick-add: *Add to site* on a lookup result's affected products
+(a CVE's, or those a BSI advisory names)
 and *Add to another site* in a finding's panel open the add-software form with the names filled in,
 for the caller's sites. The form's product field suggests the names the vulnerability data uses
 (most CVEs first); a chosen name fills the vendor too, so the entry is found by its CVEs.
@@ -161,7 +172,7 @@ Browser ─HTTPS─▶ NetScaler ─▶ proxy (nginx: TLS, CSP, static UI, /api 
 | Jobs | Procrastinate 3 on PostgreSQL (no Redis) |
 | Auth | OIDC client on httpx + joserfc; argon2id, TOTP (pyotp); server-side sessions |
 | UI | React 19, TypeScript 5.9 (strict), Vite 8, Mantine 9, TanStack Router and Query, typed client from the OpenAPI schema |
-| Runtime | Docker Compose; nginx-unprivileged; structlog JSON logs |
+| Runtime | Docker Compose; nginx (official image, run without root); structlog JSON logs |
 
 ## Security design
 
@@ -205,65 +216,39 @@ list, with ports and since when each host is needed, is in
 
 ```
 backend/            Python package bgk_vuln_radar (api, auth, core, models, sources, normalize, inventory,
-                    worker, migrations), tests, Dockerfile, openapi.json (generated),
+                    identity, matching, notify, news, worker, migrations), tests, Dockerfile,
+                    openapi.json (generated),
                     vendor/ (pyR7ivm wheel, not on PyPI; vendor/README.md)
 frontend/           React UI, Dockerfile (static build served by nginx)
 nginx/templates/    TLS proxy configuration and security headers
-db/init/            creates the application role on first start
+db/                 Dockerfile (the official PostgreSQL image with Alpine's updates);
+                    init/ creates the application role on first start
 docker-compose.yml  the stack;  .env.example: its settings (prefilled for dcvmcp01)
 systemd/, scripts/  backup, firewall rules, release archive and update, local dev database
 docs/PLAN.md        the approved plan
+docs/analyst-guide.md  Leitfaden für die Analystinnen und Analysten der Teams (German)
+docs/development/   the guide for people who change the radar
 ```
 
 ## Development
 
-Requirements: Python 3.14 with [uv](https://docs.astral.sh/uv/), Node 24 with pnpm 12
-(`corepack enable`), and PostgreSQL 18 binaries (or a database from the compose file).
+For people who change the radar there is a guide of its own:
+**[docs/development/](docs/development/index.md)**: setup, the architecture, one CVE followed
+through the code, the rules every change keeps, a code map, recipes for the usual changes,
+tests, and releasing.
 
-Keep virtual environments and `node_modules` out of the Nextcloud-synced folder: set
-`UV_PROJECT_ENVIRONMENT` to a local path, and work on the UI in a local clone (or add
-`node_modules` and `.venv` to the Nextcloud client's ignore list).
+In brief (Python 3.14 with [uv](https://docs.astral.sh/uv/), Node 24 with pnpm 12, PostgreSQL
+18 binaries, Docker for the last three checks):
 
 ```sh
-export RADAR_DEVDB_DIR=~/.local/share/radar-devdb     # outside synced folders
+(cd backend && uv sync --locked --all-extras) && (cd frontend && pnpm install --frozen-lockfile)
 sh scripts/dev-db.sh start
 export TEST_DATABASE_URL="$(sh scripts/dev-db.sh url)"  # tests create their own databases
 make check                                           # lint, types, tests, build
-make audit                                           # known vulnerabilities in the locked dependencies
-make smoke                                           # the images and the stack once, as on the host (Docker)
-
-# Run it: api on :8000, UI dev server on :5173 (proxies /api).
-sh scripts/dev-db.sh createdb radar_dev                 # once
-export RADAR_ENVIRONMENT=development RADAR_HOST_ORIGIN=http://localhost:5173 \
-       RADAR_APP_SECRET_KEY=dev-only-0123456789abcdef0123456789abcdef \
-       RADAR_DATABASE_URL="$(sh scripts/dev-db.sh url radar_dev)" RADAR_LOG_JSON=false
-make api      # migrates, then serves (keeps running)
-# in a second terminal, with the same exports:
-(cd backend && uv run bgk-vuln-radar create-admin --username dev)    # once; open the printed link
-make ui       # http://localhost:5173
+make smoke                                           # the images and the stack once, as on the host
+make security-check                                  # ZAP scans and a CSP check against that stack
+make audit                                           # known vulnerabilities in dependencies and images
 ```
 
-After changing the API: `make openapi` regenerates `backend/openapi.json` and the UI's
-types (CI fails if they are out of date).
-
-Before handing a release over, `make smoke` (`scripts/smoke-stack.sh`) builds the archive,
-unpacks it into a temporary directory with a throwaway `.env`, random secrets and a
-self-signed certificate, builds the images and starts the stack as `install-update.sh`
-does, checks the proxy, the CLI and the schema, and removes everything again. It finds
-what the tests cannot: a build that fails inside the image, a migration that fails on an
-empty database, a container that dies after starting, a file missing from the archive.
-It needs Docker (project `radar-smoke`, image tag `smoke`) and refuses to run next to a
-real radar stack, whose container names it would take.
-
-**Adding a feed** means one class in `backend/src/bgk_vuln_radar/sources/` that implements
-`Connector.fetch` (see `kev.py`) and an entry in `registry.py`. Storage, scheduling,
-retries, cursors and health come with the framework. Test it against recorded fixtures,
-not the live feed (`--live` runs the opt-in live tests).
-
-Toolchain notes:
-
-- TypeScript stays on 5.9 until typescript-eslint and openapi-typescript support
-  TypeScript 7 (the native compiler has no JavaScript API yet).
-- `exclude-newer` in `backend/pyproject.toml` and `minimumReleaseAge` in
-  `frontend/pnpm-workspace.yaml` hold back releases younger than a week; move the date
-  forward when updating dependencies.
+Keep virtual environments, `node_modules` and caches out of a Nextcloud-synced folder
+([Setup](docs/development/setup.md)).

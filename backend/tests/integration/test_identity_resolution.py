@@ -518,3 +518,36 @@ async def test_the_index_is_rebuilt_after_a_change_of_naming(sessionmaker: async
     await ensure_product_names(sessionmaker, IDENTITY_VERSION)  # current: left as it is
     async with sessionmaker() as db:
         assert await db.scalar(select(ProductName.key).where(ProductName.vendor == "adobe").limit(1)) is None
+
+
+async def test_new_products_are_added_between_full_rebuilds(sessionmaker: async_sessionmaker[AsyncSession]) -> None:
+    """After a normalisation, the products its records name and the table lacks are added at once; the full
+    rebuild (exact counts, shown names) runs at most every few hours."""
+    from datetime import timedelta
+
+    from bgk_vuln_radar.identity import index
+    from bgk_vuln_radar.identity.index import add_product_names, maintain_product_names, rebuild_product_names
+    from bgk_vuln_radar.models import ProductName, RawRecord
+    from bgk_vuln_radar.models.base import utcnow
+    from findings_scenario import cve
+
+    async def names() -> dict[tuple[str, str], int]:
+        async with sessionmaker() as db:
+            return {(p.vendor, p.product): p.cves for p in await db.scalars(select(ProductName))}
+
+    await cve(sessionmaker, "CVE-2026-7001", "Widget", "2.0", 7.0)
+    assert await rebuild_product_names(sessionmaker) == 1
+    # A new CVE names a product the table does not know; its record was just fetched.
+    await cve(sessionmaker, "CVE-2026-7002", "Gadget", "1.5", 7.0)
+    async with sessionmaker() as db:
+        db.add(RawRecord(source="cvelist", source_id="CVE-2026-7002", fetched_at=utcnow(), sha256="0" * 64, payload={}))
+        await db.commit()
+    since = utcnow() - timedelta(minutes=5)
+    assert await add_product_names(sessionmaker, since) == 1
+    assert await names() == {("acme", "widget"): 1, ("acme", "gadget"): 1}
+    assert await add_product_names(sessionmaker, since) == 0  # nothing new
+    # The worker's maintenance: a full rebuild when none happened for a while, else the additions only.
+    index._rebuilt_at = None
+    assert await maintain_product_names(sessionmaker, since) == 2
+    assert await maintain_product_names(sessionmaker, since) == 0
+    assert index._rebuilt_at is not None

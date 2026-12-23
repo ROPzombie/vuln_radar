@@ -11,11 +11,16 @@ Queues, and the container that works each of them:
   parser bug cannot be used to send data out.
 
 Matching follows every change of its inputs: a normalisation that changed
-vulnerability data, a Rapid7 import, and a site's mapping rules. One matching
-runs at a time, and one waits at most: a burst of feed updates leads to a
-single run after it. Each site's review queue (unmapped software names, CVEs
-Rapid7 finds that the radar does not) is refreshed after its matching; the
-product names it needs are rebuilt after each change of the CVE list.
+vulnerability data, a Rapid7 import, and a site's mapping rules. Each site is
+matched by a job of its own; one matching runs at a time, and one per site
+waits at most: a burst of feed updates leads to a single run after it. A site
+whose matching fails is tried again behind the sites that wait, and given up
+after a few attempts, so it cannot keep the others from theirs (until
+2026-12-09 one job matched all sites in turn, and a site that killed the
+worker starved the sites after it). Each site's review queue (unmapped
+software names, CVEs Rapid7 finds that the radar does not) is refreshed after
+its matching; the product names it needs are rebuilt after each change of the
+CVE list.
 
 Periodic jobs are deferred by whichever worker runs; Procrastinate makes sure
 each schedule fires once. Each source has a queueing lock (no pile-up of
@@ -34,24 +39,25 @@ import httpx
 import procrastinate
 import structlog
 from procrastinate.exceptions import AlreadyEnqueued, UniqueViolation
-from procrastinate.jobs import Status
+from procrastinate.jobs import Job, Status
+from procrastinate.retry import RetryDecision
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from bgk_vuln_radar.auth.sessions import delete_expired
 from bgk_vuln_radar.core.db import create_engine, create_sessionmaker
 from bgk_vuln_radar.core.settings import Settings
-from bgk_vuln_radar.identity.index import ensure_product_names, rebuild_product_names
+from bgk_vuln_radar.identity.index import NAMING_FEEDS, ensure_product_names, maintain_product_names
 from bgk_vuln_radar.identity.resolve import IDENTITY_VERSION
 from bgk_vuln_radar.identity.review import refresh_review
 from bgk_vuln_radar.inventory import runs as rapid7_runs
 from bgk_vuln_radar.matching.engine import match_site
+from bgk_vuln_radar.matching.health import overdue
 from bgk_vuln_radar.models import IngestRun, Site
 from bgk_vuln_radar.models.base import utcnow
-from bgk_vuln_radar.normalize.cve5 import FEED as CVE5_FEED
-from bgk_vuln_radar.normalize.nvd import FEED as NVD_FEED
 from bgk_vuln_radar.normalize.runner import NORMALIZERS, normalize, pending, unfinished
 from bgk_vuln_radar.notify import teams
+from bgk_vuln_radar.notify.news import send_news
 from bgk_vuln_radar.notify.send import MailFailed, is_digest_hour, send_alerts, send_digests
 from bgk_vuln_radar.notify.teams import TeamsFailed
 from bgk_vuln_radar.sources.health import all_health
@@ -69,6 +75,7 @@ TASK_RAPID7_IMPORT = "radar.rapid7_import"
 TASK_MATCH = "radar.match"
 TASK_DIGEST = "radar.digest"
 TASK_ALERTS = "radar.alerts"
+TASK_NEWS_MAIL = "radar.news_mail"
 #: Matchings never overlap: two runs of one site would write the same findings.
 MATCH_LOCK = "match"
 #: Download and import of the Rapid7 export never overlap (they share the staging volume).
@@ -106,6 +113,24 @@ class WorkerResources:
 #: takes over. (Exponential waits of 60 s grew to 60 hours by the third attempt, and the waiting job's
 #: queueing lock kept "Run now" and the schedule out all that time.)
 RETRY = procrastinate.RetryStrategy(max_attempts=3, wait=60, linear_wait=240)
+#: How often a job is queued again after its worker died in the middle of it (``recover_stalled_jobs``).
+#: A job that kills its worker each time, by the memory it needs, would otherwise do so without end: the
+#: matching of one site did 308 times in nine days until 2026-12-09. The jobs beside it die with it, so
+#: they get more tries than a site's matching, which is the job that grows with the data.
+MAX_REQUEUES = 5
+MATCH_REQUEUES = 2
+
+
+class RetryBehind(procrastinate.BaseRetryStrategy):
+    """``RETRY``, behind the jobs of the same lock that wait. Procrastinate runs a lock's jobs in the
+    order they were queued and does not pass one that waits for its retry: a site whose matching fails
+    would hold up every site after it for a quarter of an hour. With a lower priority it lets them pass."""
+
+    def get_retry_decision(self, *, exception: BaseException, job: Job) -> RetryDecision | None:
+        decision = RETRY.get_retry_decision(exception=exception, job=job)
+        if decision is None:
+            return None
+        return RetryDecision(retry_at=decision.retry_at, priority=job.priority - 1)
 
 
 def _short(exc: BaseException) -> str:
@@ -161,43 +186,36 @@ def build_app(settings: Settings, resources: WorkerResources | None = None) -> p
         res = need()
         summary = await normalize(res.sessionmaker, source, everything=everything)
         if summary.records:
-            if source in (CVE5_FEED, NVD_FEED):  # the feeds that name products
-                await rebuild_product_names(res.sessionmaker)
+            if source in NAMING_FEEDS:  # new products at once, the full rebuild every few hours
+                await maintain_product_names(res.sessionmaker, since=utcnow() - timedelta(hours=3))
             await defer_match(app)
         return summary.as_dict()
 
-    @app.task(
-        name=TASK_MATCH,
-        queue="match",
-        lock=MATCH_LOCK,
-        retry=RETRY,
-    )
+    @app.task(name=TASK_MATCH, queue="match", retry=RetryBehind())
     async def match(*, site: str | None = None) -> list[dict[str, Any]]:
-        """Match the software of one site, or of all sites, and update their findings (no internet access)."""
+        """Match the software of one site and update its findings (no internet access). Without a site: queue
+        a matching of each site (``defer_match``); one that waits already takes the latest data when it runs."""
         res = need()
-        await ensure_product_names(res.sessionmaker, IDENTITY_VERSION)
-        if site is not None:
-            sites = [uuid.UUID(site)]
-        else:
+        if site is None:
             async with res.sessionmaker() as db:
                 sites = list(await db.scalars(select(Site.id).order_by(Site.slug)))
-        summaries, failed = [], None
-        for site_id in sites:
-            try:
-                summaries.append((await match_site(res.sessionmaker, site_id)).as_dict())
-            except Exception as exc:  # one broken site must not keep the others from their findings
-                log.exception("match.failed", site_id=str(site_id), error=_short(exc))
-                failed = failed or exc
-                continue
-            try:
-                await refresh_review(res.sessionmaker, site_id)
-            except Exception as exc:  # the findings stand; the queue waits for the next matching
-                log.exception("identity.review_failed", site_id=str(site_id), error=_short(exc))
-        if any(summary["news"] for summary in summaries):
+            for site_id in sites:
+                await defer_match(app, site_id)
+            return []
+        await ensure_product_names(res.sessionmaker, IDENTITY_VERSION)
+        site_id = uuid.UUID(site)
+        try:
+            summary = await match_site(res.sessionmaker, site_id)
+        except Exception as exc:
+            log.exception("match.failed", site_id=site, error=_short(exc))
+            raise
+        try:
+            await refresh_review(res.sessionmaker, site_id)
+        except Exception as exc:  # the findings stand; the queue waits for the next matching
+            log.exception("identity.review_failed", site_id=site, error=_short(exc))
+        if summary.news:
             await defer_alerts(app)
-        if failed is not None:
-            raise failed
-        return summaries
+        return [summary.as_dict()]
 
     # A safety net after the daily Rapid7 import, should a triggered matching have failed.
     @app.periodic(cron="30 5 * * *", periodic_id="match-all")
@@ -274,6 +292,16 @@ def build_app(settings: Settings, resources: WorkerResources | None = None) -> p
         return sent
 
     # 03:00 and 04:00 UTC: one of them is 05:00 in Berlin, in summer and in winter.
+    # After the press was read (:40) and normalised: what is new among the board's announcements, to those
+    # who asked for it. Within the mail hours only (weekdays, by day); the rest waits for the next of them.
+    @app.periodic(cron="5 * * * *", periodic_id="news-mail")
+    @app.task(name=TASK_NEWS_MAIL, queue="notify", queueing_lock="news-mail", lock="news-mail", retry=RETRY)
+    async def news_mail(timestamp: int | None = None) -> dict[str, Any]:
+        """The mail about new announcements of the news board (worker-egress: the relay)."""
+        del timestamp
+        res = need()
+        return await send_news(res.sessionmaker, res.settings, utcnow())
+
     @app.periodic(cron="0 3,4 * * *", periodic_id="rapid7")
     @app.task(name=TASK_RAPID7_FETCH, queue="ingest", lock=RAPID7_LOCK, queueing_lock="rapid7-fetch")
     async def rapid7_fetch(timestamp: int | None = None, *, trigger: str = "schedule") -> None:
@@ -318,6 +346,21 @@ def build_app(settings: Settings, resources: WorkerResources | None = None) -> p
                     last_error=health.last_error,
                 )
 
+    @app.periodic(cron="*/15 * * * *", periodic_id="matching-health")
+    @app.task(name="radar.check_matching", queue="maintenance", queueing_lock="matching-health")
+    async def check_matching(timestamp: int) -> None:
+        """Log the sites whose matching is overdue as a warning (``matching/health.py``)."""
+        res = need()
+        async with res.sessionmaker() as db:
+            late = await overdue(db, utcnow())
+        if late:
+            matched = [site.matched_at for site in late if site.matched_at is not None]
+            log.warning(
+                "match.overdue",
+                sites=[site.slug for site in late],
+                oldest=min(matched).isoformat() if matched else None,
+            )
+
     @app.periodic(cron="*/5 * * * *", periodic_id="recover-stalled-jobs")
     @app.task(name="radar.recover_stalled_jobs", queue="maintenance", queueing_lock="recover-stalled-jobs")
     async def recover_stalled_jobs(timestamp: int) -> None:
@@ -327,6 +370,10 @@ def build_app(settings: Settings, resources: WorkerResources | None = None) -> p
         of the same lock waits: the hourly runs of a feed, for one. The feed run
         or Rapid7 download the job was doing is marked interrupted, and a feed
         run's source is freed at once instead of when its lease runs out.
+
+        A job that was queued again ``MAX_REQUEUES`` times (a site's matching:
+        ``MATCH_REQUEUES``) is given up and logged as an error: it is the likely
+        reason its worker dies. Whatever queues such a job queues the next one.
         """
         res = need()
         for job in await app.job_manager.get_stalled_jobs(seconds_since_heartbeat=STALLED_AFTER_SECONDS):
@@ -337,8 +384,21 @@ def build_app(settings: Settings, resources: WorkerResources | None = None) -> p
                 elif job.task_name == TASK_RAPID7_FETCH:
                     await rapid7_runs.interrupt_download(db)
                 await db.commit()
+            matching = job.task_name == TASK_MATCH
+            if job.attempts >= (MATCH_REQUEUES if matching else MAX_REQUEUES):
+                await app.job_manager.finish_job(job, status=Status.FAILED, delete_job=False)
+                log.error(
+                    "job.abandoned",
+                    job_id=job.id,
+                    task=job.task_name,
+                    args=job.task_kwargs,
+                    died=job.attempts + 1,
+                    hint="its worker died every time it ran: out of memory? (DEPLOYMENT.md, Troubleshooting)",
+                )
+                continue
             try:
-                await app.job_manager.retry_job(job)
+                # A matching goes behind the others that wait, like one that failed (``RetryBehind``).
+                await app.job_manager.retry_job(job, priority=job.priority - 1 if matching else None)
                 outcome = "requeued"
             except UniqueViolation:
                 # The same work already waits in the queue (its queueing lock).
@@ -363,7 +423,9 @@ def build_app(settings: Settings, resources: WorkerResources | None = None) -> p
     return app
 
 
-async def _defer_now(app: procrastinate.App, task: str, queue: str, lock: str, queueing: str, **kwargs: Any) -> bool:
+async def _defer_now(
+    app: procrastinate.App, task: str, queue: str, lock: str | None, queueing: str, **kwargs: Any
+) -> bool:
     """Queue ``task`` now; a job of the same queueing lock that waits for a retry is moved to now.
 
     Without the move, a job waiting hours for its retry holds the queueing lock, and every later
@@ -413,12 +475,15 @@ async def defer_normalize(app: procrastinate.App, source: str, *, everything: bo
 async def defer_match(app: procrastinate.App, site: uuid.UUID | None = None) -> bool:
     """Queue a matching of one site's software, or of all sites; one waiting for a retry is moved to now.
 
+    The matching of all sites is a job that queues one per site and takes no lock: it need not wait for
+    the matching that runs, and a site whose matching waits already is not queued twice.
+
     Returns:
         False if the same matching was already waiting (it takes the latest data when it runs).
     """
-    queueing = f"{MATCH_LOCK}:{site}" if site else f"{MATCH_LOCK}:all"
-    kwargs = {"site": str(site)} if site else {}
-    return await _defer_now(app, TASK_MATCH, "match", MATCH_LOCK, queueing, **kwargs)
+    if site is None:
+        return await _defer_now(app, TASK_MATCH, "match", None, f"{MATCH_LOCK}:all")
+    return await _defer_now(app, TASK_MATCH, "match", MATCH_LOCK, f"{MATCH_LOCK}:{site}", site=str(site))
 
 
 async def defer_alerts(app: procrastinate.App) -> bool:

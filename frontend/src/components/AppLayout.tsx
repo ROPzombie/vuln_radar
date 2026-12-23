@@ -5,11 +5,13 @@ import {
   IconBuilding,
   IconChevronDown,
   IconCloudDownload,
+  IconEyeOff,
   IconFileText,
   IconKey,
   IconListDetails,
   IconLogout,
   IconMail,
+  IconNews,
   IconPackages,
   IconRadar,
   IconSearch,
@@ -29,10 +31,13 @@ type NavPath =
   | "/software"
   | "/mapping"
   | "/lookup"
+  | "/news"
   | "/sources"
   | "/sites"
   | "/admin/users"
   | "/admin/rapid7"
+  | "/admin/no-check"
+  | "/admin/news"
   | "/admin/audit";
 
 interface Item {
@@ -45,6 +50,7 @@ interface Item {
 const ICON = { size: 18, stroke: 1.6 };
 
 const ITEMS: Item[] = [
+  { to: "/news", label: "News", icon: <IconNews {...ICON} /> },
   { to: "/", label: "Radar", icon: <IconRadar {...ICON} /> },
   { to: "/findings", label: "Findings", icon: <IconListDetails {...ICON} /> },
   { to: "/software", label: "Software", icon: <IconPackages {...ICON} /> },
@@ -57,6 +63,8 @@ const ITEMS: Item[] = [
 const ADMIN_ITEMS: Item[] = [
   { to: "/admin/users", label: "Users", icon: <IconUsers {...ICON} />, adminOnly: true },
   { to: "/admin/rapid7", label: "Rapid7 import", icon: <IconCloudDownload {...ICON} />, adminOnly: true },
+  { to: "/admin/no-check", label: "No Rapid7 check", icon: <IconEyeOff {...ICON} />, adminOnly: true },
+  { to: "/admin/news", label: "News setup", icon: <IconNews {...ICON} />, adminOnly: true },
   { to: "/admin/audit", label: "Audit log", icon: <IconFileText {...ICON} />, adminOnly: true },
 ];
 

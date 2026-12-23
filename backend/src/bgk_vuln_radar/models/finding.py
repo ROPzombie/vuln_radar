@@ -13,7 +13,7 @@ import uuid
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Identity, Index, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Identity, Index, String, Text, UniqueConstraint, false
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -74,6 +74,12 @@ class Finding(Base):
     review_by: Mapped[date | None]
     #: Found by the first matching of the site's software: listed, never alerted.
     is_baseline: Mapped[bool] = mapped_column(default=False)
+    #: Facts the pages count and filter by, written by the matching so the counts need no lookups per row
+    #: (migration 0024): the CVE is in KEV; InsightVM detects it on the site's machines; InsightVM has a
+    #: check for it at all.
+    in_kev: Mapped[bool] = mapped_column(default=False, server_default=false())
+    detected: Mapped[bool] = mapped_column(default=False, server_default=false())
+    rapid7_checks: Mapped[bool] = mapped_column(default=False, server_default=false())
     first_seen: Mapped[datetime] = mapped_column(default=utcnow)
     #: When the matcher last found it applies.
     last_matched: Mapped[datetime] = mapped_column(default=utcnow)

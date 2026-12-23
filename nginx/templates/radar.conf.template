@@ -88,8 +88,11 @@ server {
         include /etc/nginx/conf.d/snippets/proxy-to-api.conf;
     }
 
-    # Liveness of the api is no business of clients outside the host.
+    # Liveness of the api is no business of clients outside the host. The
+    # answer is nginx's own 404, so it carries the headers itself (a scan of
+    # 2026-10-29 found them missing here).
     location /api/health/ {
+        include /etc/nginx/conf.d/snippets/security-headers.conf;
         return 404;
     }
 }

@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from bgk_vuln_radar.core.settings import Settings
 from bgk_vuln_radar.identity.index import rebuild_product_names
 from bgk_vuln_radar.matching import engine
+from bgk_vuln_radar.matching.browsers import BROWSER_OUT_OF_WINDOW
 from bgk_vuln_radar.matching.engine import match_site
 from bgk_vuln_radar.matching.fixes import first_fix
 from bgk_vuln_radar.matching.windows import OUT_OF_WINDOW
@@ -527,6 +528,92 @@ async def test_windows_itself_counts_for_60_days(sessionmaker: async_sessionmake
     await match_site(sessionmaker, site)
     aged = (await findings(sessionmaker, site))[("Windows Server 2025", "24H2", "CVE-2026-3001")]
     assert (aged.status, aged.status_reason) == ("resolved", OUT_OF_WINDOW)
+
+
+async def test_a_browsers_cves_count_for_60_days(sessionmaker: async_sessionmaker[AsyncSession]) -> None:
+    """2026-12-09: 187 entries of Chrome, Edge and Firefox made 406,000 of a site's 451,000 findings. An
+    outdated browser is affected by every CVE since its build; the radar reports the recent ones."""
+    site = await create_site(sessionmaker, "bgk")
+    now = utcnow()
+    chrome, edge, esr, widget = (
+        "google:chrome",
+        "microsoft:microsoft edge (chromium-based)",
+        "mozilla:firefox esr",
+        "acme:widget",
+    )
+    #: number, published days ago, product, fixed in
+    cves = [
+        (4001, 10, chrome, "159.0.8154.58"),
+        (4002, 200, chrome, "155.0.8000.10"),
+        (4003, 300, chrome, "154.0.7900.20"),  # old, but new in KEV
+        (4004, 300, chrome, "153.0.7800.30"),  # old, and long in KEV
+        (4005, 200, edge, "155.0.3900.5"),
+        (4006, 10, edge, "159.0.4100.7"),
+        (4007, 200, esr, "140.5"),
+        (4008, 200, widget, "2.0"),  # other software: every CVE counts
+    ]
+    async with sessionmaker() as db:
+        for number, days, _, _ in cves:
+            published = now - timedelta(days=days)
+            db.add(Vulnerability(id=f"CVE-2026-{number}", state="published", cvss_score=8.8, published_at=published))
+        await db.flush()
+        db.add(KevEntry(cve_id="CVE-2026-4003", vendor="Google", date_added=(now - timedelta(days=5)).date()))
+        db.add(KevEntry(cve_id="CVE-2026-4004", vendor="Google", date_added=(now - timedelta(days=250)).date()))
+        for number, _, key, fixed in cves:
+            db.add(
+                VulnAffected(
+                    vuln_id=f"CVE-2026-{number}",
+                    feed="cvelist",
+                    origin="cna",
+                    key_type="vp",
+                    key=key,
+                    vendor=key.partition(":")[0],
+                    product=key.partition(":")[2],
+                    ranges=[{"status": "affected", "scheme": "generic", "fixed": fixed}],
+                    quality="range",
+                    platforms=[],
+                )
+            )
+        await db.commit()
+    await rebuild_product_names(sessionmaker)
+    windows = "Microsoft Windows 11"
+    await add_software(
+        sessionmaker,
+        site,
+        [
+            ("Google", "Google Chrome", "152.0.7977.76", windows),
+            ("Google", "Google Chrome", "158.0.8100.12", windows),  # each version gets them, and leaves them out
+            ("Microsoft", "Microsoft Edge", "152.0.3800.1", windows),
+            ("Mozilla", "Mozilla Firefox ESR (x64 de)", "140.2.0", windows),
+            ("Acme", "Widget", "1.0", windows),
+        ],
+    )
+    await match_site(sessionmaker, site)
+    found = await findings(sessionmaker, site)
+    assert set(found) == {
+        ("Google Chrome", "152.0.7977.76", "CVE-2026-4001"),
+        ("Google Chrome", "152.0.7977.76", "CVE-2026-4003"),
+        ("Google Chrome", "158.0.8100.12", "CVE-2026-4001"),
+        ("Microsoft Edge", "152.0.3800.1", "CVE-2026-4006"),  # Edge names its fixed versions: not Microsoft's rule
+        ("Widget", "1.0", "CVE-2026-4008"),
+    }
+    recent = found[("Google Chrome", "152.0.7977.76", "CVE-2026-4001")]
+    assert (recent.verdict, recent.confidence) == ("affected", "confirmed")
+    assert found[("Google Chrome", "152.0.7977.76", "CVE-2026-4003")].priority == "P1"
+
+    # Two months on, the first one leaves the window: resolved with the reason, and no news about it.
+    async with sessionmaker() as db:
+        published = now - timedelta(days=61)
+        await db.execute(
+            update(Vulnerability).where(Vulnerability.id == "CVE-2026-4001").values(published_at=published)
+        )
+        await db.commit()
+    summary = await match_site(sessionmaker, site)
+    assert (summary.findings, summary.resolved, summary.news) == (3, 2, 0)
+    aged = (await findings(sessionmaker, site))[("Google Chrome", "152.0.7977.76", "CVE-2026-4001")]
+    assert (aged.status, aged.status_reason) == ("resolved", BROWSER_OUT_OF_WINDOW)
+    again = await match_site(sessionmaker, site)
+    assert (again.findings, again.resolved) == (3, 0)  # what is out stays out, and is not written again
 
 
 async def test_insightvm_answers_what_a_windows_build_line_leaves_open(

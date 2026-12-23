@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from email.message import EmailMessage
 from email.utils import formatdate, getaddresses, make_msgid
+from typing import Any
 
 import structlog
 
@@ -75,15 +76,36 @@ def _tls_context(settings: Settings) -> ssl.SSLContext:
     return ssl.create_default_context(cafile=str(bundle) if own else None)
 
 
+def _client(base: type[smtplib.SMTP], tls_hostname: str | None) -> type[smtplib.SMTP]:
+    """``base`` (``smtplib.SMTP`` or ``SMTP_SSL``), checking the relay's certificate against ``tls_hostname``
+    instead of the host connected to. smtplib hands ``self._host`` to ``wrap_socket`` as the server name,
+    in ``starttls`` and in ``SMTP_SSL._get_socket`` (``tests/unit/test_mail_tls.py`` watches that); a relay
+    reached by its IP address with a certificate for its domain name is verified against that name."""
+    if not tls_hostname:
+        return base
+
+    class Named(base):  # type: ignore[valid-type,misc]
+        def _get_socket(self, host: str, port: int, timeout: float | None) -> Any:
+            self._host = tls_hostname
+            return super()._get_socket(host, port, timeout)
+
+        def starttls(self, *, context: ssl.SSLContext | None = None) -> Any:
+            self._host = tls_hostname
+            return super().starttls(context=context)
+
+    return Named
+
+
 def _connect(settings: Settings) -> smtplib.SMTP:
     host = settings.smtp_host or ""
     port = settings.smtp_port or (465 if settings.smtp_security == "ssl" else 25)
     context = _tls_context(settings) if settings.smtp_security != "none" else None
     smtp: smtplib.SMTP
     if settings.smtp_security == "ssl":
-        smtp = smtplib.SMTP_SSL(host, port, timeout=TIMEOUT_SECONDS, context=context)
+        client = _client(smtplib.SMTP_SSL, settings.smtp_tls_hostname)
+        smtp = client(host, port, timeout=TIMEOUT_SECONDS, context=context)  # type: ignore[call-arg]
     else:
-        smtp = smtplib.SMTP(host, port, timeout=TIMEOUT_SECONDS)
+        smtp = _client(smtplib.SMTP, settings.smtp_tls_hostname)(host, port, timeout=TIMEOUT_SECONDS)
     try:
         if settings.smtp_security == "starttls":
             smtp.starttls(context=context)

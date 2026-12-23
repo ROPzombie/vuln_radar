@@ -20,11 +20,14 @@ import { SetupPage } from "./pages/SetupPage";
 // Pages behind the sign-in load on demand, each as its own file (same origin, so
 // the CSP allows them); the first page shows without waiting for them.
 const SoftwarePage = lazyRouteComponent(() => import("./pages/SoftwarePage"), "SoftwarePage");
+const NewsPage = lazyRouteComponent(() => import("./pages/NewsPage"), "NewsPage");
 const SourcesPage = lazyRouteComponent(() => import("./pages/SourcesPage"), "SourcesPage");
 const SitesPage = lazyRouteComponent(() => import("./pages/SitesPage"), "SitesPage");
 const UsersPage = lazyRouteComponent(() => import("./pages/admin/UsersPage"), "UsersPage");
 const AuditPage = lazyRouteComponent(() => import("./pages/admin/AuditPage"), "AuditPage");
 const Rapid7Page = lazyRouteComponent(() => import("./pages/admin/Rapid7Page"), "Rapid7Page");
+const NewsSetupPage = lazyRouteComponent(() => import("./pages/admin/NewsSetupPage"), "NewsSetupPage");
+const NoCheckPage = lazyRouteComponent(() => import("./pages/admin/NoCheckPage"), "NoCheckPage");
 const LookupPage = lazyRouteComponent(() => import("./pages/LookupPage"), "LookupPage");
 const FindingsPage = lazyRouteComponent(() => import("./pages/FindingsPage"), "FindingsPage");
 const MappingPage = lazyRouteComponent(() => import("./pages/MappingPage"), "MappingPage");
@@ -97,15 +100,33 @@ const routeTree = rootRoute.addChildren([
     createRoute({
       getParentRoute: () => appRoute,
       path: "/findings",
-      // A mail's or the radar's link: the page reads the raw query string itself.
+      // A mail's, the radar's or the admins' list's link: the page reads the raw query string itself.
       validateSearch: (
         search: Record<string, unknown>,
-      ): { site?: string; finding?: string; software?: string; source?: string; since?: string } => ({
+      ): {
+        site?: string;
+        finding?: string;
+        software?: string;
+        source?: string;
+        since?: string;
+        resolved?: string;
+        team?: string;
+        q?: string;
+        rapid7?: string;
+        priority?: string;
+        confidence?: string;
+      } => ({
         site: typeof search.site === "string" ? search.site : undefined,
         finding: typeof search.finding === "string" ? search.finding : undefined,
         software: typeof search.software === "string" ? search.software : undefined,
         source: typeof search.source === "string" ? search.source : undefined,
         since: typeof search.since === "string" ? search.since : undefined,
+        resolved: typeof search.resolved === "string" ? search.resolved : undefined,
+        team: typeof search.team === "string" ? search.team : undefined,
+        q: typeof search.q === "string" ? search.q : undefined,
+        rapid7: typeof search.rapid7 === "string" ? search.rapid7 : undefined,
+        priority: typeof search.priority === "string" ? search.priority : undefined,
+        confidence: typeof search.confidence === "string" ? search.confidence : undefined,
       }),
       component: FindingsPage,
     }),
@@ -120,12 +141,15 @@ const routeTree = rootRoute.addChildren([
       }),
       component: LookupPage,
     }),
+    createRoute({ getParentRoute: () => appRoute, path: "/news", component: NewsPage }),
     createRoute({ getParentRoute: () => appRoute, path: "/sources", component: SourcesPage }),
     createRoute({ getParentRoute: () => appRoute, path: "/sites", component: SitesPage }),
     adminRoute.addChildren([
       createRoute({ getParentRoute: () => adminRoute, path: "/users", component: UsersPage }),
       createRoute({ getParentRoute: () => adminRoute, path: "/audit", component: AuditPage }),
       createRoute({ getParentRoute: () => adminRoute, path: "/rapid7", component: Rapid7Page }),
+      createRoute({ getParentRoute: () => adminRoute, path: "/no-check", component: NoCheckPage }),
+      createRoute({ getParentRoute: () => adminRoute, path: "/news", component: NewsSetupPage }),
     ]),
   ]),
 ]);

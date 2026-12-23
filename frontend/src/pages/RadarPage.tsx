@@ -147,6 +147,7 @@ export function RadarPage(): JSX.Element {
         <RadarView
           radar={radar.data}
           slug={slug}
+          team={team}
           only={only}
           onOnly={setOnly}
           onTeam={team === null && teamChoices.length > 0 ? setTeam : null}
@@ -166,7 +167,12 @@ export function RadarPage(): JSX.Element {
                 <Text fw={600} size="sm">
                   {source.title}
                 </Text>
-                <SourceStatusBadge status={source.status} />
+                <Group gap={6} wrap="nowrap">
+                  <Text size="xs" c="dimmed">
+                    Status
+                  </Text>
+                  <SourceStatusBadge status={source.status} />
+                </Group>
               </Group>
               <Text size="xs" c="dimmed" mt={4}>
                 last success {formatAge(source.last_success_at)}
@@ -191,6 +197,7 @@ export function RadarPage(): JSX.Element {
 function RadarView({
   radar,
   slug,
+  team,
   only,
   onOnly,
   onTeam,
@@ -198,6 +205,8 @@ function RadarView({
 }: {
   radar: Radar;
   slug: string;
+  /** The team chosen, whose news these are; the links to Findings keep it. */
+  team: string | null;
   only: Only | null;
   onOnly: (only: Only | null) => void;
   /** Chooses a team; null while one is chosen, or where there is none to choose. */
@@ -252,14 +261,25 @@ function RadarView({
             </Paper>
           </UnstyledButton>
         ))}
-        <Paper withBorder p="sm" radius="md">
-          <Text size="xl" fw={700} c={radar.resolved > 0 ? "teal" : "dimmed"}>
-            {radar.resolved.toLocaleString("en")}
-          </Text>
-          <Text size="xs" c="dimmed">
-            resolved
-          </Text>
-        </Paper>
+        {/* Not a filter of the list below, which holds open findings: it leads to the resolved ones in Findings. */}
+        <UnstyledButton
+          renderRoot={(props) => (
+            <Link
+              to="/findings"
+              search={{ site: slug, resolved: radar.since, team: team ?? undefined }}
+              {...props}
+            />
+          )}
+        >
+          <Paper withBorder p="sm" radius="md">
+            <Text size="xl" fw={700} c={radar.resolved > 0 ? "teal" : "dimmed"}>
+              {radar.resolved.toLocaleString("en")}
+            </Text>
+            <Text size="xs" c="dimmed">
+              resolved
+            </Text>
+          </Paper>
+        </UnstyledButton>
       </div>
       {onTeam && radar.teams.length > 1 && <TeamTable teams={radar.teams} onTeam={onTeam} />}
       <Group justify="space-between">
@@ -269,7 +289,9 @@ function RadarView({
         </Text>
         <Anchor
           size="sm"
-          renderRoot={(props) => <Link to="/findings" search={{ site: slug, since: radar.since }} {...props} />}
+          renderRoot={(props) => (
+            <Link to="/findings" search={{ site: slug, since: radar.since, team: team ?? undefined }} {...props} />
+          )}
         >
           All of it in Findings
         </Anchor>
@@ -353,6 +375,78 @@ function TeamTable({ teams, onTeam }: { teams: TeamNews[]; onTeam: (team: string
   );
 }
 
+/** CVEs of an entry listed at once, as in the digest; a click shows the others. */
+const LISTED = 5;
+
+/** An entry's news, each CVE with what changed: the most urgent first, the others on a click. */
+export function EntryNews({ news, onOpen }: { news: News[]; onOpen: (findingId: string) => void }): JSX.Element {
+  const [all, setAll] = useState(false);
+  const hidden = news.length - LISTED;
+  const listed = all ? news : news.slice(0, LISTED);
+  return (
+    <Stack gap={4} mt="xs">
+      {listed.map((item) => (
+        <Group key={item.id} gap="xs" wrap="nowrap" align="flex-start">
+          <Badge size="sm" color={PRIORITY_COLORS[item.priority]} variant="light" miw={34}>
+            {item.priority}
+          </Badge>
+          <Stack gap={0}>
+            <Group gap="xs">
+              <Anchor
+                size="sm"
+                fw={600}
+                onClick={() => {
+                  onOpen(item.id);
+                }}
+              >
+                {item.vuln_id}
+              </Anchor>
+              <Text size="sm">{describeChange(item.kind, item.previous)}</Text>
+              {item.kev && (
+                <Badge size="xs" color="red" variant="filled">
+                  KEV
+                </Badge>
+              )}
+              {item.exploit && (
+                <Badge size="xs" color="orange" variant="light">
+                  public exploit
+                </Badge>
+              )}
+              {item.no_fix && (
+                <Badge size="xs" color="grape" variant="light">
+                  no fix yet
+                </Badge>
+              )}
+              {item.rapid7 === "no_check" && (
+                <Badge size="xs" color="orange" variant="light">
+                  no Rapid7 check
+                </Badge>
+              )}
+            </Group>
+            <Text size="xs" c="dimmed" lineClamp={1} className="plain-text">
+              {[item.priority_reason, item.title].filter(Boolean).join(" · ")}
+            </Text>
+          </Stack>
+        </Group>
+      ))}
+      {hidden > 0 && (
+        <Anchor
+          component="button"
+          type="button"
+          size="xs"
+          style={{ alignSelf: "flex-start" }}
+          aria-expanded={all}
+          onClick={() => {
+            setAll(!all);
+          }}
+        >
+          {all ? "Show fewer" : `Show ${hidden.toLocaleString("en")} more`}
+        </Anchor>
+      )}
+    </Stack>
+  );
+}
+
 /** A software entry with its news: what to update to, and each CVE with what changed. */
 function EntryCard({
   entry,
@@ -419,52 +513,7 @@ function EntryCard({
           )}
         </Stack>
       </Group>
-      <Stack gap={4} mt="xs">
-        {news.map((item) => (
-          <Group key={item.id} gap="xs" wrap="nowrap" align="flex-start">
-            <Badge size="sm" color={PRIORITY_COLORS[item.priority]} variant="light" miw={34}>
-              {item.priority}
-            </Badge>
-            <Stack gap={0}>
-              <Group gap="xs">
-                <Anchor
-                  size="sm"
-                  fw={600}
-                  onClick={() => {
-                    onOpen(item.id);
-                  }}
-                >
-                  {item.vuln_id}
-                </Anchor>
-                <Text size="sm">{describeChange(item.kind, item.previous)}</Text>
-                {item.kev && (
-                  <Badge size="xs" color="red" variant="filled">
-                    KEV
-                  </Badge>
-                )}
-                {item.exploit && (
-                  <Badge size="xs" color="orange" variant="light">
-                    public exploit
-                  </Badge>
-                )}
-                {item.no_fix && (
-                  <Badge size="xs" color="grape" variant="light">
-                    no fix yet
-                  </Badge>
-                )}
-                {item.rapid7 === "no_check" && (
-                  <Badge size="xs" color="orange" variant="light">
-                    no Rapid7 check
-                  </Badge>
-                )}
-              </Group>
-              <Text size="xs" c="dimmed" lineClamp={1} className="plain-text">
-                {[item.priority_reason, item.title].filter(Boolean).join(" · ")}
-              </Text>
-            </Stack>
-          </Group>
-        ))}
-      </Stack>
+      <EntryNews news={news} onOpen={onOpen} />
       {(software.id || entry.source) &&
         (entry.more > 0 || news.length < entry.findings.length || news.length > 1 || entry.packages > 1) && (
           <Anchor
@@ -482,7 +531,9 @@ function EntryCard({
               />
             )}
           >
-            {entry.more > 0 ? `${entry.more.toLocaleString("en")} more: ` : ""}all of its news in Findings
+            {entry.more > 0
+              ? `all ${(entry.findings.length + entry.more).toLocaleString("en")} of its news in Findings`
+              : "all of its news in Findings"}
           </Anchor>
         )}
     </Paper>

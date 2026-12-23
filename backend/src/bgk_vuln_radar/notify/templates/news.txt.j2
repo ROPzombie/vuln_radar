@@ -1,0 +1,46 @@
+{#- The news mail as text: the new announcements of the News page. The wording is in
+    words.<language>.j2. Values:
+      count, entries (each: kind "cve"|"notice"|"story", heading, title, badges, sites, articles
+      (site, title, link), more, lookups (id, link), more_ids, and inventory: kind "findings" or
+      "software" with sites (name, count), "none_anywhere", "none_yours", "in_inventory" or ""),
+      board, first, radar_url (the radar's address), contact (whom to ask to have the mail
+      switched off; may be empty). -#}
+{% import "words." ~ language ~ ".j2" as w %}
+{{ w.news_heading(count) }}
+{{ w.news_lead }}
+{% for entry in entries %}
+
+{{ entry.heading or w.news_notice }}{% if entry.badges %} [{{ entry.badges | join(", ") }}]{% endif %}
+
+{{ entry.title }}
+{{ entry.sites }}
+{% if entry.inventory.kind == "findings" %}
+{% for site in entry.inventory.sites %}{{ w.news_open(site.name, site.count) }}{{ "; " if not loop.last }}{% endfor %}
+
+{% elif entry.inventory.kind == "software" %}
+{% for site in entry.inventory.sites %}{{ w.news_software(site.name, site.count) }}{{ "; " if not loop.last }}{% endfor %}
+
+{% elif entry.inventory.kind == "none_anywhere" %}
+{{ w.news_none_anywhere }}
+{% elif entry.inventory.kind == "none_yours" %}
+{{ w.news_none_yours }}
+{% elif entry.inventory.kind == "in_inventory" %}
+{{ w.news_in_inventory }}
+{% endif %}
+{% for article in entry.articles %}
+- {{ article.site }}: {{ article.title }}
+{% if article.link %}
+  {{ article.link }}
+{% endif %}
+{% endfor %}
+{% if entry.more %}
+{{ w.news_more(entry.more) }}
+{% endif %}
+{% for lookup in entry.lookups %}
+{{ w.news_lookup }}{{ " " ~ lookup.id if entry.lookups | length > 1 }}: {{ lookup.link }}
+{% endfor %}
+{% endfor %}
+
+{{ w.news_board }}: {{ board }}
+
+{{ w.news_why(radar_url, contact) }}

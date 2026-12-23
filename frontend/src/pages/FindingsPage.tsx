@@ -62,6 +62,11 @@ function exportUrl(slug: string, query: Query): string {
 
 const PAGE_SIZE = 100;
 const PRIORITIES: Priority[] = ["P1", "P2", "P3", "P4"];
+const CONFIDENCES = ["confirmed", "probable"] as const;
+/** The Rapid7 states to filter by; "unknown" is none of them. */
+const RAPID7_FILTERS = ["detected", "check", "no_check"] as const;
+/** The longest search the API takes. */
+const MAX_SEARCH = 100;
 const EXPOSURE_COLORS: Record<string, string> = {
   "internet-facing": "red",
   dmz: "orange",
@@ -93,6 +98,8 @@ interface Filters {
   source: string | null;
   /** Only findings with news since then (a mail's link: its digest's start), an ISO time. */
   since: string | null;
+  /** Only what the radar resolved since then (the radar page's tile), an ISO time; goes with status "resolved". */
+  resolvedSince: string | null;
 }
 
 const NO_FILTERS: Filters = {
@@ -108,7 +115,37 @@ const NO_FILTERS: Filters = {
   software: null,
   source: null,
   since: null,
+  resolvedSince: null,
 };
+
+/** What a link's parameter may name: one of a filter's values, anything else is no filter. */
+function oneOf<T extends string>(value: string | null, known: readonly T[]): T | null {
+  return known.find((item) => item === value) ?? null;
+}
+
+/**
+ * The filters a link asks for (a mail's, the radar page's, the admins' list without a Rapid7 check): a software
+ * entry or a source package, the news since a time, what was resolved since a time, a team; a search with a
+ * Rapid7 state, a priority, a confidence. A link names its site; without one there are none.
+ */
+export function linkedFilters(linked: URLSearchParams): Filters {
+  if (!linked.get("site")) return NO_FILTERS;
+  const software = linked.get("software");
+  const resolved = linked.get("resolved");
+  return {
+    ...NO_FILTERS,
+    q: (linked.get("q") ?? "").slice(0, MAX_SEARCH),
+    status: resolved ? "resolved" : NO_FILTERS.status,
+    priority: oneOf(linked.get("priority"), PRIORITIES),
+    confidence: oneOf(linked.get("confidence"), CONFIDENCES),
+    rapid7: oneOf(linked.get("rapid7"), RAPID7_FILTERS),
+    team: linked.get("team"),
+    software: software ? { id: software, label: "" } : null,
+    source: linked.get("source"),
+    since: linked.get("since"),
+    resolvedSince: resolved,
+  };
+}
 
 export function FindingsPage(): JSX.Element {
   const { data: session } = useQuery(sessionQuery);
@@ -118,16 +155,7 @@ export function FindingsPage(): JSX.Element {
   const [siteSlug, setSiteSlug] = useState<string | null>(linked.get("site"));
   const site = sites.find((s) => s.slug === siteSlug) ?? sites[0];
   const slug = site?.slug ?? "";
-  const [filters, setFilters] = useState<Filters>(() => {
-    if (!linked.get("site")) return NO_FILTERS;
-    const software = linked.get("software");
-    return {
-      ...NO_FILTERS,
-      software: software ? { id: software, label: "" } : null,
-      source: linked.get("source"),
-      since: linked.get("since"),
-    };
-  });
+  const [filters, setFilters] = useState<Filters>(() => linkedFilters(linked));
   const [view, setView] = useState<View>("findings");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string | null>(linked.get("site") ? linked.get("finding") : null);
@@ -177,6 +205,7 @@ export function FindingsPage(): JSX.Element {
     software: filters.software?.id,
     source: filters.source ?? undefined,
     news_since: filters.since ?? undefined,
+    resolved_since: filters.resolvedSince ?? undefined,
     q: q || undefined,
     limit: PAGE_SIZE,
     offset: (page - 1) * PAGE_SIZE,
@@ -306,7 +335,8 @@ export function FindingsPage(): JSX.Element {
               value={filters.status}
               allowDeselect={false}
               onChange={(value) => {
-                update({ status: value ?? "open" });
+                // "Resolved since" is about resolved findings only: another status ends it.
+                update({ status: value ?? "open", resolvedSince: value === "resolved" ? filters.resolvedSince : null });
               }}
               w={130}
             />
@@ -325,10 +355,7 @@ export function FindingsPage(): JSX.Element {
               label="Confidence"
               placeholder="All"
               clearable
-              data={[
-                { value: "confirmed", label: "Confirmed" },
-                { value: "probable", label: "Probable" },
-              ]}
+              data={CONFIDENCES.map((c) => ({ value: c, label: c === "confirmed" ? "Confirmed" : "Probable" }))}
               value={filters.confidence}
               onChange={(value) => {
                 update({ confidence: value });
@@ -375,7 +402,7 @@ export function FindingsPage(): JSX.Element {
               label="Rapid7"
               placeholder="All"
               clearable
-              data={["detected", "check", "no_check"].map((state) => ({
+              data={RAPID7_FILTERS.map((state) => ({
                 value: state,
                 label: RAPID7_STATES[state]?.label ?? state,
               }))}
@@ -471,6 +498,24 @@ export function FindingsPage(): JSX.Element {
                 }
               >
                 News since {formatDateTime(filters.since)}
+              </Badge>
+            )}
+            {filters.resolvedSince && (
+              <Badge
+                size="lg"
+                variant="light"
+                color="teal"
+                rightSection={
+                  <CloseButton
+                    size="xs"
+                    aria-label="Show all resolved findings"
+                    onClick={() => {
+                      update({ resolvedSince: null });
+                    }}
+                  />
+                }
+              >
+                Resolved since {formatDateTime(filters.resolvedSince)}
               </Badge>
             )}
           </Group>

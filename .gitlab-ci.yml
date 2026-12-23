@@ -9,9 +9,9 @@ stages:
   - scan
 
 variables:
-  PYTHON_IMAGE: python:3.14.9-slim-trixie@sha256:b347e2dcbc7f0b6f9fb7182e9da6a187fb10ae715e0692518c1aed0eec94a700
-  NODE_IMAGE: node:24.22.1-trixie-slim@sha256:43b9ba1142b8dcf33fa8f922ca1be85714adc444e0586c7cf7726daaeabc1bea
-  UV_VERSION: "0.13.5"
+  PYTHON_IMAGE: python:3.14.11-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
+  NODE_IMAGE: node:24.22.3-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4
+  UV_VERSION: "0.13.7"
   UV_CACHE_DIR: $CI_PROJECT_DIR/.cache/uv
   UV_PROJECT_ENVIRONMENT: $CI_PROJECT_DIR/.cache/venv
 
@@ -53,7 +53,7 @@ backend:test:
   extends: .backend
   stage: test
   services:
-    - name: postgres:18.6-alpine3.24@sha256:83148c0bc09eac4d598b70a61e1404d0212b76c95c504bfd6c81a4c59ec91792
+    - name: postgres:18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df
       alias: postgres
   variables:
     # Throwaway database inside the job: no password needed.

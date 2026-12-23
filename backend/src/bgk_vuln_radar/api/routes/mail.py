@@ -10,6 +10,7 @@ digest would say.
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -20,10 +21,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from bgk_vuln_radar.api.deps import AppSettings, Auth, AuthContext, DbSession, SiteAccess, audit_context, site_access
 from bgk_vuln_radar.core import audit
+from bgk_vuln_radar.core.settings import Settings
 from bgk_vuln_radar.models import MailLog, MailSubscription, Site, Team
 from bgk_vuln_radar.models.base import utcnow
 from bgk_vuln_radar.notify.mail import ready
-from bgk_vuln_radar.notify.recipients import Scope
+from bgk_vuln_radar.notify.news import Reader
+from bgk_vuln_radar.notify.news import preview as news_preview
+from bgk_vuln_radar.notify.recipients import Recipient, Scope
 from bgk_vuln_radar.notify.send import digest_preview
 from bgk_vuln_radar.schemas.common import MailLanguage
 from bgk_vuln_radar.schemas.mail import (
@@ -33,6 +37,7 @@ from bgk_vuln_radar.schemas.mail import (
     MailPreviewOut,
     MailScopeOut,
     MailSettingsOut,
+    NewsMailChoice,
 )
 
 router = APIRouter(tags=["mail"])
@@ -84,10 +89,14 @@ async def _settings_out(db: AsyncSession, auth: AuthContext, relay: bool) -> Mai
     return MailSettingsOut(email=auth.user.email, relay=relay, language=language, scopes=scopes)
 
 
+def _with_news(out: MailSettingsOut, auth: AuthContext, settings: Settings) -> MailSettingsOut:
+    return out.model_copy(update={"news": auth.user.news_mail, "news_hours": settings.news_mail_hours})
+
+
 @router.get("/api/me/mail")
 async def my_mail(auth: Auth, db: DbSession, settings: AppSettings) -> MailSettingsOut:
     """The caller's mail: their address, and their choice for each site and team they may see."""
-    return await _settings_out(db, auth, ready(settings) is None)
+    return _with_news(await _settings_out(db, auth, ready(settings) is None), auth, settings)
 
 
 @router.put("/api/me/mail")
@@ -132,7 +141,7 @@ async def choose_mail(
         details={"team": body.team, "digest": body.digest, "alerts": body.alerts},
     )
     await db.commit()
-    return await _settings_out(db, auth, ready(settings) is None)
+    return _with_news(await _settings_out(db, auth, ready(settings) is None), auth, settings)
 
 
 @router.put("/api/me/mail/language")
@@ -142,7 +151,50 @@ async def choose_mail_language(
     """The language of the caller's mails: English or German."""
     auth.user.mail_language = body.language
     await db.commit()
-    return await _settings_out(db, auth, ready(settings) is None)
+    return _with_news(await _settings_out(db, auth, ready(settings) is None), auth, settings)
+
+
+@router.put("/api/me/mail/news")
+async def choose_news_mail(
+    body: NewsMailChoice, request: Request, auth: Auth, db: DbSession, settings: AppSettings
+) -> MailSettingsOut:
+    """Switch the mail about new announcements of the News page on or off for the caller."""
+    auth.user.news_mail = body.news
+    audit.record(
+        db,
+        "mail.news",
+        actor=auth.user,
+        context=audit_context(request),
+        target_type="user",
+        target_id=auth.user.id,
+        details={"news": body.news},
+    )
+    await db.commit()
+    return _with_news(await _settings_out(db, auth, ready(settings) is None), auth, settings)
+
+
+@router.get("/api/me/mail/news/preview")
+async def preview_news_mail(
+    auth: Auth, db: DbSession, settings: AppSettings, hours: Annotated[int, Query(ge=1, le=24 * 7)] = 24
+) -> MailPreviewOut:
+    """The mail about the announcements of the last ``hours`` as the caller would get it, were they all new:
+    with their own findings, and a story only where their software carries its name."""
+    now = utcnow()
+    language = "de" if auth.user.mail_language == "de" else "en"
+    reader = Reader(Recipient(auth.user.email or "", language), auth, auth.user.is_admin, True)
+    try:
+        count, rendered = await news_preview(db, reader, settings, now, hours)
+    except TemplateError as exc:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, f"the mail template is broken: {type(exc).__name__}: {exc}"
+        ) from exc
+    return MailPreviewOut(
+        subject=rendered.subject if rendered else "",
+        text=rendered.text if rendered else "",
+        news=count,
+        period_from=now - timedelta(hours=hours),
+        period_to=now,
+    )
 
 
 @router.get("/api/sites/{slug}/mail/preview")

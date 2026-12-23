@@ -12,6 +12,7 @@ from bgk_vuln_radar.sources.exploitdb import ExploitDb
 from bgk_vuln_radar.sources.kev import CisaKev
 from bgk_vuln_radar.sources.metasploit import MetasploitModules
 from bgk_vuln_radar.sources.msrc import MsrcUpdates
+from bgk_vuln_radar.sources.news import SecurityNews
 from bgk_vuln_radar.sources.nuclei import NucleiTemplates
 from bgk_vuln_radar.sources.nvd import NvdCves
 from bgk_vuln_radar.sources.rapid7_blog import Rapid7Blog
@@ -35,5 +36,6 @@ CONNECTORS: dict[str, type[Connector]] = {
         EuvdVulnerabilities,
         BsiWid,
         MsrcUpdates,
+        SecurityNews,
     )
 }

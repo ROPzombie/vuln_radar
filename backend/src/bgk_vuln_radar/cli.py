@@ -271,6 +271,53 @@ def _cmd_sources(settings: Settings, args: argparse.Namespace) -> int:
     return 0
 
 
+async def health_checks(settings: Settings) -> list[tuple[int, str, str]]:
+    """What a monitoring system asks, as (state, check, text); 0: ok, 1: warning, 2: critical.
+
+    The feeds warn, since most of their failures pass by themselves; a site whose matching is overdue is
+    critical: its findings are out of date, and nothing in the interface says so.
+    """
+    from datetime import UTC
+
+    from bgk_vuln_radar.core.db import create_engine, create_sessionmaker
+    from bgk_vuln_radar.matching.health import overdue
+    from bgk_vuln_radar.models.base import utcnow
+    from bgk_vuln_radar.sources.health import all_health
+
+    engine = create_engine(settings, application_name="bgk-vuln-radar-cli")
+    try:
+        async with create_sessionmaker(engine)() as db:
+            now = utcnow()
+            feeds = await all_health(db, list(CONNECTORS.values()), now)
+            late = await overdue(db, now)
+    finally:
+        await engine.dispose()
+    unhealthy = [
+        f"{feed.name} ({feed.status if feed.status != 'ok' else 'far fewer records than usual'})"
+        for feed in feeds
+        if feed.status in ("stale", "failing") or feed.anomaly
+    ]
+    sites = [
+        f"{site.slug} ({f'last {site.matched_at.astimezone(UTC):%Y-%m-%d %H:%M} UTC' if site.matched_at else 'never'})"
+        for site in late
+    ]
+    return [
+        (1, "feeds", f"{len(unhealthy)} of {len(feeds)} unhealthy: {', '.join(unhealthy)}")
+        if unhealthy
+        else (0, "feeds", f"{len(feeds)} feeds, none unhealthy"),
+        (2, "matching", f"overdue: {', '.join(sites)}") if sites else (0, "matching", "no site is overdue"),
+    ]
+
+
+def _cmd_health(settings: Settings, args: argparse.Namespace) -> int:
+    """One line per check, ``<state> <check> <text>``; the worst state is the exit code
+    (``scripts/checkmk-radar.sh`` turns the lines into Checkmk services)."""
+    checks = asyncio.run(health_checks(settings))
+    for state, check, line in checks:
+        print(state, check, line)
+    return max(state for state, _, _ in checks)
+
+
 def _schema_settings() -> Settings:
     """Settings good enough to build the app for schema export, without a deployment."""
     try:
@@ -323,6 +370,26 @@ def _cmd_mail(settings: Settings, args: argparse.Namespace) -> int:
                 status, error = await send_test(sessionmaker, settings, args.to, utcnow())
                 print(f"{status}: {error}" if error else status)
                 return 0 if status == "sent" else 1
+            if args.mail_command == "news":
+                from bgk_vuln_radar.notify import news
+                from bgk_vuln_radar.notify.recipients import Recipient
+
+                viewer = news.Member(admin=True) if args.admin else news.Everyone()
+                reader = news.Reader(Recipient("preview@radar.invalid", args.language), viewer, True, args.admin)
+                async with sessionmaker() as db:
+                    count, mail = await news.preview(db, reader, settings, utcnow(), args.hours)
+                if mail is None:
+                    print(
+                        f"(no announcement in the last {args.hours} hours that this mail would hold)", file=sys.stderr
+                    )
+                    return 0
+                print(f"Subject: {mail.subject}\n\n{mail.text}")
+                start, end = news.mail_hours(settings)
+                print(
+                    f"({count} announcements; the mail goes out on weekdays from {start}:00 to {end}:00)",
+                    file=sys.stderr,
+                )
+                return 0
             async with sessionmaker() as db:
                 site = await db.scalar(select(Site).where(Site.slug == args.site))
                 if site is None:
@@ -378,6 +445,7 @@ def main(argv: list[str] | None = None) -> int:
     match = sub.add_parser("match", help="queue the matching of a site's software (or of all sites) on the worker")
     match.add_argument("site", help="the site's slug, or all")
     sub.add_parser("sources", help="show the health of every feed")
+    sub.add_parser("health", help="feeds and matchings for a monitoring system; exit code 0 ok, 1 warning, 2 critical")
     mail = sub.add_parser("mail", help="test the SMTP relay, or show a digest as it would go out now")
     mail_sub = mail.add_subparsers(dest="mail_command", required=True)
     test = mail_sub.add_parser("test", help="send a test mail through the relay (run it in worker-egress)")
@@ -386,6 +454,13 @@ def main(argv: list[str] | None = None) -> int:
     digest.add_argument("site", help="the site's slug")
     digest.add_argument("--team", default=None, help="a team's slug: its digest instead of the whole site's")
     digest.add_argument("--language", choices=["en", "de"], default="en", help="English or German")
+    news = mail_sub.add_parser(
+        "news",
+        help="print the mail about the News page's announcements of the last hours, as a shared mailbox gets it",
+    )
+    news.add_argument("--hours", type=int, default=24, help="how far back (default 24)")
+    news.add_argument("--language", choices=["en", "de"], default="en", help="English or German")
+    news.add_argument("--admin", action="store_true", help="as an admin gets it: with the sites' open findings")
     teams = sub.add_parser("teams", help="test the Teams webhook")
     teams_sub = teams.add_subparsers(dest="teams_command", required=True)
     teams_sub.add_parser("test", help="post a test card to the Teams channel (run it in worker-egress)")
@@ -415,6 +490,7 @@ def main(argv: list[str] | None = None) -> int:
         "normalize": _cmd_normalize,
         "match": _cmd_match,
         "sources": _cmd_sources,
+        "health": _cmd_health,
         "mail": _cmd_mail,
         "teams": _cmd_teams,
     }

@@ -7,9 +7,11 @@ version an update would bring and a link (Oracle's Firefox update of
 counted; and the findings resolved meanwhile. The binary packages of one
 Ubuntu source package are one entry, with one line per CVE (Ubuntu's update
 of 2026-10-27 named 74 CVEs on each of MariaDB's nine packages); the totals
-count findings. Findings resolved since, or
-triaged as not affected or mitigated, are left out. A P1 mail lists its P1
-findings the same way. Titles come from the vulnerability data, untrusted text:
+count findings. The software entries of one product that the same update
+settles are one entry too, with their number and their versions' (2026-12-09:
+Chrome stood on 91 entries of one site, each with the same CVEs). Findings
+resolved since, or triaged as not affected or mitigated, are left out. A P1
+mail lists its P1 findings the same way. Titles come from the vulnerability data, untrusted text:
 escaped in the HTML, and left in their language (English, mostly).
 """
 
@@ -18,8 +20,8 @@ from __future__ import annotations
 import re
 import uuid
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -27,7 +29,15 @@ from typing import Any
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
-from jinja2 import BaseLoader, ChoiceLoader, FileSystemLoader, PackageLoader, StrictUndefined, select_autoescape
+from jinja2 import (
+    BaseLoader,
+    ChoiceLoader,
+    Environment,
+    FileSystemLoader,
+    PackageLoader,
+    StrictUndefined,
+    select_autoescape,
+)
 from jinja2.sandbox import SandboxedEnvironment
 from sqlalchemy import ColumnElement, func, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -227,18 +237,40 @@ def _translate(text: str, table: Mapping[str, str]) -> str:
     return text
 
 
+class _WordsForHtml(BaseLoader):
+    """Serves ``words.<language>.html.j2``: the wording file ``words.<language>.j2``, read as an HTML template.
+
+    The HTML templates import the wording under that name. Jinja2 takes what a macro returns for safe
+    markup, so a value that reaches a mail through a macro of the wording ("update to <version>", a site's
+    name in the last line) is escaped only if the macro's own template escapes: under its plain name the
+    wording does not, and must not for the text part. Until 2026-11-27 the HTML part used the plain name.
+    """
+
+    def __init__(self, inner: BaseLoader) -> None:
+        self._inner = inner
+
+    def get_source(self, environment: Environment, template: str) -> tuple[str, str | None, Callable[[], bool] | None]:
+        if template.startswith("words.") and template.endswith(".html.j2"):
+            template = template.removesuffix(".html.j2") + ".j2"
+        return self._inner.get_source(environment, template)
+
+    def list_templates(self) -> list[str]:
+        return self._inner.list_templates()
+
+
 @lru_cache(maxsize=4)
 def templates(folder: Path | None = None) -> SandboxedEnvironment:
     """The mail templates: those in ``folder`` (the host's mail-templates) before the radar's own.
 
-    Sandboxed, HTML escaped in the ``*.html.j2`` templates, and strict: a misspelt name in a
-    changed template is an error, not an empty gap in the mail. Not cached: a file put into the
-    folder counts from the next mail on (Jinja2's cache would keep the radar's own until a restart).
+    Sandboxed, HTML escaped in the ``*.html.j2`` templates (the wording they import included, see
+    ``_WordsForHtml``), and strict: a misspelt name in a changed template is an error, not an empty gap in
+    the mail. Not cached: a file put into the folder counts from the next mail on (Jinja2's cache would keep
+    the radar's own until a restart).
     """
     loaders: list[BaseLoader] = [FileSystemLoader(str(folder))] if folder is not None and folder.is_dir() else []
     loaders.append(PackageLoader("bgk_vuln_radar.notify", "templates"))
     environment = SandboxedEnvironment(
-        loader=ChoiceLoader(loaders),
+        loader=_WordsForHtml(ChoiceLoader(loaders)),
         autoescape=select_autoescape(enabled_extensions=("html.j2",), default_for_string=False, default=False),
         undefined=StrictUndefined,
         trim_blocks=True,
@@ -257,15 +289,20 @@ def links(
     software: uuid.UUID | None = None,
     since: datetime | None = None,
     source: str = "",
+    product: str = "",
 ) -> str:
-    """The findings of the scope in the radar, one finding, those of one software entry, or of one Ubuntu
-    source package's binary packages; with ``since``, those with news since then (the findings page reads
-    ``site``, ``finding``, ``software``, ``source`` and ``since``)."""
+    """The findings of the scope in the radar, one finding, those of one software entry, of one Ubuntu
+    source package's binary packages, or those a search for ``product`` finds (the entries of one product;
+    the search takes a part of a name, so "Chrome" finds "Chrome Remote Desktop" too); with ``since``, those
+    with news since then (the findings page reads ``site``, ``finding``, ``software``, ``source``, ``q`` and
+    ``since``)."""
     query: dict[str, Any] = {"site": scope.site_slug}
     if item is not None:
         query["finding"] = str(item.finding_id)
     elif source:
         query["source"] = source
+    elif product:
+        query["q"] = product
     elif software is not None:
         query["software"] = str(software)
     if since is not None and item is None:
@@ -278,9 +315,13 @@ def _shown(version: str) -> str:
     return version.removeprefix("0:")
 
 
+def _named(product: str, version: str, platform: str) -> str:
+    name = " ".join(part for part in (product, _shown(version)) if part)
+    return f"{name} ({platform})" if platform else name
+
+
 def _software(item: Item, product: str = "") -> str:
-    name = " ".join(part for part in (product or item.product, _shown(item.version)) if part)
-    return f"{name} ({item.platform})" if item.platform else name
+    return _named(product or item.product, item.version, item.platform)
 
 
 @dataclass(frozen=True, slots=True)
@@ -288,7 +329,8 @@ class SoftwareNews:
     """One software entry's news: one finding per vulnerability, the most urgent first; how many of each
     priority; the version an update would bring (the highest of their fixes) and the advisories naming it,
     or whether the distribution has no fix yet. Or the news of several binary packages of one Ubuntu source
-    package (``source``), each vulnerability by its most urgent finding."""
+    package (``source``), or of several software entries of one product (``covers``), each vulnerability by
+    its most urgent finding."""
 
     items: list[Item]
     counts: Counter[str]
@@ -299,6 +341,10 @@ class SoftwareNews:
     members: tuple[uuid.UUID, ...] = ()
     #: The source package's key (``ubuntu:24.04/src:mariadb``) where it covers several packages.
     source: str = ""
+    #: The software entries of one product it stands for (``by_product``), with their versions and platforms.
+    covers: int = 1
+    versions: tuple[str, ...] = ()
+    platforms: tuple[str, ...] = ()
 
     @property
     def priority(self) -> str:
@@ -306,12 +352,34 @@ class SoftwareNews:
 
     @property
     def packages(self) -> int:
-        return max(len(self.members), 1)
+        """The binary packages of its source package; 1 without one."""
+        return len(self.members) if self.source else 1
 
     @property
     def product(self) -> str:
         """What it is called: the product, or the source package's name ("mariadb")."""
         return self.source.rpartition(":")[2] if self.source else self.items[0].product
+
+
+def _news(found: Iterable[Item]) -> SoftwareNews:
+    """The news of findings that belong together: one line per vulnerability, by its most urgent finding."""
+    found = sorted(found, key=lambda item: (item.priority, item.vuln_id))
+    lines: dict[str, Item] = {}
+    for item in found:
+        lines.setdefault(item.vuln_id, item)
+    shown = list(lines.values())
+    members = tuple(dict.fromkeys(item.software_id for item in found if item.software_id is not None))
+    best = highest([(item.fixed, item.scheme) for item in found if item.fixed])
+    advisories = sorted({item.advisory for item in found if item.advisory and item.fixed == best})
+    no_fix = best is None and all(item.unfixed for item in found)
+    source = shown[0].source if len(members) > 1 else ""
+    return SoftwareNews(shown, Counter(item.priority for item in shown), best, advisories, no_fix, members, source)
+
+
+def _order(news: SoftwareNews) -> tuple[Any, ...]:
+    """The most urgent first, then the largest."""
+    first, counts = news.items[0], news.counts
+    return first.priority, -counts["P1"], -counts["P2"], -len(news.items), news.product.lower(), _software(first)
 
 
 def by_software(items: Iterable[Item]) -> list[SoftwareNews]:
@@ -320,37 +388,60 @@ def by_software(items: Iterable[Item]) -> list[SoftwareNews]:
     grouped: dict[object, list[Item]] = defaultdict(list)
     for item in items:
         grouped[(item.source, item.platform) if item.source else item.software_id or item.finding_id].append(item)
-    ranked: list[tuple[tuple[Any, ...], SoftwareNews]] = []
-    for found in grouped.values():
-        found.sort(key=lambda item: (item.priority, item.vuln_id))
-        lines: dict[str, Item] = {}
-        for item in found:
-            lines.setdefault(item.vuln_id, item)
-        shown = list(lines.values())
-        members = tuple(dict.fromkeys(item.software_id for item in found if item.software_id is not None))
-        first, counts = shown[0], Counter(item.priority for item in shown)
-        best = highest([(item.fixed, item.scheme) for item in found if item.fixed])
-        advisories = sorted({item.advisory for item in found if item.advisory and item.fixed == best})
-        no_fix = best is None and all(item.unfixed for item in found)
-        source = first.source if len(members) > 1 else ""
-        news = SoftwareNews(shown, counts, best, advisories, no_fix, members, source)
-        order = (first.priority, -counts["P1"], -counts["P2"], -len(shown), news.product.lower(), _software(first))
-        ranked.append((order, news))
-    return [news for _, news in sorted(ranked, key=lambda pair: pair[0])]
+    return sorted((_news(found) for found in grouped.values()), key=_order)
+
+
+def by_product(entries: Iterable[SoftwareNews]) -> list[SoftwareNews]:
+    """The software entries of one product that the same update settles, as one entry (the mails): a browser
+    stands in the inventory once per version and platform, a new CVE is found on each, and a line per entry
+    buries what else is new. Entries whose updates differ stay apart (the branches of Java, a package on two
+    distributions), and so does an Ubuntu source package's entry. The name is the vendor's and the product's
+    as the inventory spells them: no likeness."""
+    grouped: dict[object, list[SoftwareNews]] = defaultdict(list)
+    for position, news in enumerate(entries):
+        first = news.items[0]
+        same = (first.vendor.casefold(), first.product.casefold(), news.update_to, news.no_fix)
+        grouped[position if news.source or not first.product else same].append(news)
+    return sorted((group[0] if len(group) == 1 else _together(group) for group in grouped.values()), key=_order)
+
+
+def _together(group: Sequence[SoftwareNews]) -> SoftwareNews:
+    found = [item for news in group for item in news.items]
+    return replace(
+        _news(found),
+        source="",  # a package alone in its source package, on two releases: one product, not one source
+        covers=len(group),
+        versions=tuple(sorted({_shown(item.version) for item in found})),
+        platforms=tuple(sorted({item.platform for item in found})),
+    )
+
+
+def _label(news: SoftwareNews) -> str:
+    """What an entry is called: product, version and platform; where it stands for several software entries,
+    the version and the platform only if they share them."""
+    if news.covers == 1:
+        return _software(news.items[0], news.product)
+    version = news.versions[0] if len(news.versions) == 1 else ""
+    platform = news.platforms[0] if len(news.platforms) == 1 else ""
+    return _named(news.product, version, platform)
 
 
 def _entries(
     report: Report, public_url: str, findings: Mapping[uuid.UUID, dict[str, Any]], since: datetime | None
 ) -> list[dict[str, Any]]:
-    """The software entries of a mail (``by_software``); each entry's link shows its news ``since``."""
+    """The software entries of a mail (``by_software``, those of one product together: ``by_product``); each
+    entry's link shows its news ``since``."""
     entries = []
-    for news in by_software(report.items):
+    for news in by_product(by_software(report.items)):
         first, counts = news.items[0], news.counts
+        alone = len(news.items) == 1 and news.packages == 1 and news.covers == 1
         entries.append(
             {
-                "software": _software(first, news.product),
+                "software": _label(news),
                 "product": news.product,
                 "packages": news.packages,
+                "covers": news.covers,
+                "versions": max(len(news.versions), 1),
                 "priority": news.priority,
                 "count": len(news.items),
                 "counts": ", ".join(f"{counts[p]} {p}" for p in PRIORITIES if counts[p]) if len(counts) > 1 else "",
@@ -360,8 +451,15 @@ def _entries(
                 "findings": [findings[item.finding_id] for item in news.items[:MAX_PER_SOFTWARE]],
                 "more": max(len(news.items) - MAX_PER_SOFTWARE, 0),
                 "link": findings[first.finding_id]["link"]
-                if len(news.items) == 1 and news.packages == 1
-                else links(public_url, report.scope, software=first.software_id, since=since, source=news.source),
+                if alone
+                else links(
+                    public_url,
+                    report.scope,
+                    software=first.software_id,
+                    since=since,
+                    source=news.source,
+                    product=news.product if news.covers > 1 else "",
+                ),
             }
         )
     return entries
@@ -413,18 +511,23 @@ def context(report: Report, public_url: str, language: str) -> dict[str, Any]:
     }
 
 
-def _render(kind: str, report: Report, public_url: str, language: str, folder: Path | None) -> Rendered:
-    """The subject, text and HTML of a ``digest`` or ``alert``.
+def render_words(kind: str, words: Mapping[str, Any], folder: Path | None) -> Rendered:
+    """The subject, text and HTML of a mail of ``kind`` (``<kind>.subject.j2``, ``.txt.j2``, ``.html.j2``)
+    from what its templates are given.
 
     Raises:
         jinja2.TemplateError: A changed template is broken.
     """
     environment = templates(folder)
-    words = context(report, public_url, language)
     subject = " ".join(environment.get_template(f"{kind}.subject.j2").render(words).split())
     text = environment.get_template(f"{kind}.txt.j2").render(words)
     text = _BLANK_LINES.sub("\n\n", _TRAILING_SPACE.sub("\n", text)).strip() + "\n"
     return Rendered(subject, text, environment.get_template(f"{kind}.html.j2").render(words))
+
+
+def _render(kind: str, report: Report, public_url: str, language: str, folder: Path | None) -> Rendered:
+    """The subject, text and HTML of a ``digest`` or ``alert``."""
+    return render_words(kind, context(report, public_url, language), folder)
 
 
 def render_digest(report: Report, public_url: str, language: str = "en", folder: Path | None = None) -> Rendered:

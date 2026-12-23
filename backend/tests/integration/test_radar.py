@@ -112,6 +112,44 @@ async def test_each_sees_their_news_and_not_what_triage_settled(
     assert (await client.get("/api/sites/bga/radar")).json()["resolved"] == 2
 
 
+async def test_what_the_radar_counts_as_resolved_the_findings_show(
+    client: httpx.AsyncClient, sessionmaker: async_sessionmaker[AsyncSession], settings: Settings
+) -> None:
+    found = await two_teams(sessionmaker)
+    async with sessionmaker() as db:  # both updated: their findings resolve
+        await db.execute(update(Software).where(Software.product == "Widget").values(version="2.1"))
+        await db.execute(update(Software).where(Software.product == "Gadget").values(version="5.0"))
+        await db.commit()
+    await match_site(sessionmaker, found["site"])
+    async with sessionmaker() as db:  # ... one of Widget's two days ago
+        earlier = utcnow() - timedelta(days=2)
+        await db.execute(update(Finding).where(Finding.vuln_id == "CVE-2025-1002").values(resolved_at=earlier))
+        await db.commit()
+    await sign_in_as(client, sessionmaker, settings, name="ana", site_roles={"bga": "analyst"})
+
+    async def resolved(hours: int, **more: str) -> tuple[int, list[str]]:
+        """The radar's count for a window, and the findings its tile leads to."""
+        radar = (await client.get("/api/sites/bga/radar", params={"hours": hours, **more})).json()
+        asked = {"status": "resolved", "resolved_since": radar["since"], **more}
+        listed = (await client.get("/api/sites/bga/findings", params=asked)).json()
+        assert listed["total"] == radar["resolved"]
+        return radar["resolved"], sorted(f["vuln_id"] for f in listed["items"])
+
+    assert await resolved(24) == (2, ["CVE-2025-1001", "CVE-2025-2001"])
+    assert await resolved(72) == (3, ["CVE-2025-1001", "CVE-2025-1002", "CVE-2025-2001"])
+    assert await resolved(24, team="windows") == (1, ["CVE-2025-2001"])
+    # By software and in the export alike; among the open findings there is none.
+    day = {"resolved_since": (utcnow() - timedelta(hours=24)).isoformat()}
+    grouped = (await client.get("/api/sites/bga/findings/by-software", params={"status": "resolved", **day})).json()
+    assert sorted(g["findings"] for g in grouped["items"]) == [1, 1]
+    exported = (await client.get("/api/sites/bga/findings/export.csv", params={"status": "resolved", **day})).text
+    assert ("CVE-2025-1001" in exported, "CVE-2025-1002" in exported) == (True, False)
+    assert (await client.get("/api/sites/bga/findings", params=day)).json()["total"] == 0
+    # A time without its zone is none.
+    naive = {"status": "resolved", "resolved_since": "2026-12-03T06:00:00"}
+    assert (await client.get("/api/sites/bga/findings", params=naive)).status_code == 422
+
+
 async def test_a_fix_named_now_is_news_a_detection_by_rapid7_the_radars_alone(
     client: httpx.AsyncClient, sessionmaker: async_sessionmaker[AsyncSession], settings: Settings
 ) -> None:

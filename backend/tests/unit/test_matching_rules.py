@@ -119,6 +119,33 @@ def test_the_default_does_not_cover_versions_after_the_listed_ones() -> None:
     assert evaluate("9.0", open_ended).verdict == AFFECTED
 
 
+def test_a_version_at_or_past_the_fix_of_its_line_is_not_affected() -> None:
+    # PHP's records (CVE-2024-4577): "8.1.*" below 8.1.29, "8.2.*" below 8.2.20, "8.3.*" below 8.3.8, and the
+    # default "affected" for the lines not named. Found by the spot-check of 2026-11-08: PHP 8.2.35 was a P1.
+    php = cve(
+        {"status": "affected", "scheme": "semver", "introduced": "8.1", "fixed": "8.1.29"},
+        {"status": "affected", "scheme": "semver", "introduced": "8.2", "fixed": "8.2.20"},
+        {"status": "affected", "scheme": "semver", "introduced": "8.3", "fixed": "8.3.8"},
+        default="affected",
+    )
+    outcomes = {v: evaluate(v, php) for v in ("8.2.35", "8.2.20", "8.2.19", "8.1.28", "8.4.1", "7.4.33")}
+    # Inside a listed range the fix is the interval's; past it, none is due.
+    fix = {v: o.detail.get("fixed") or o.detail.get("interval", {}).get("fixed") for v, o in outcomes.items()}
+    assert {v: (o.verdict, fix[v]) for v, o in outcomes.items()} == {
+        "8.2.35": (NOT_AFFECTED, None),  # past the fix of its line
+        "8.2.20": (NOT_AFFECTED, None),  # the fix itself
+        "8.2.19": (AFFECTED, "8.2.20"),
+        "8.1.28": (AFFECTED, "8.1.29"),
+        "8.4.1": (NOT_AFFECTED, None),  # newer than every version the record lists
+        "7.4.33": (AFFECTED, None),  # a line the record does not name: the default holds (EOL, vulnerable)
+    }
+    assert outcomes["8.2.35"].detail["note"] == "at or past the fix of its version line, 8.2.20"
+    # An open lower bound names no line: a version past its fix is not affected either.
+    one = cve({"status": "affected", "scheme": "generic", "introduced": "0", "fixed": "1.2.3"}, default="affected")
+    assert evaluate("1.5", one).verdict == NOT_AFFECTED
+    assert evaluate("1.2.2", one).verdict == AFFECTED
+
+
 def test_a_record_that_lists_only_the_fixes() -> None:
     # Mozilla's records (CVE-2026-92035): unaffected from Firefox 156, ESR 153.3 and ESR 140.17; nothing else.
     mozilla = cve(

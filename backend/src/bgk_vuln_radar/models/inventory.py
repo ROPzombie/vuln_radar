@@ -130,6 +130,8 @@ class InventoryImport(Base):
     entries: Mapped[int] = mapped_column(default=0)
     added: Mapped[int] = mapped_column(default=0)
     removed: Mapped[int] = mapped_column(default=0)
+    #: Entries seen with another version of the same product: kept, with their findings (migration 0025).
+    replaced: Mapped[int] = mapped_column(default=0, server_default="0")
     #: Entries not seen this time but kept (removed after three runs in a row).
     missing: Mapped[int] = mapped_column(default=0)
     #: Machines per asset group (``groups``) and per team id (``teams``) within the site.
@@ -177,6 +179,11 @@ class Software(Base):
     last_seen: Mapped[datetime] = mapped_column(default=utcnow)
     #: Imports in a row that did not see the entry; it is removed at three.
     missing_runs: Mapped[int] = mapped_column(default=0)
+    #: Of Rapid7's entries: the version the import last replaced (the same product on the same platform and
+    #: exposure, updated), and when. The findings stay with the entry; the matching after it resolves those
+    #: the new version is not affected by with "updated to ..." (migration 0025).
+    replaced_version: Mapped[str | None] = mapped_column(String(200))
+    replaced_at: Mapped[datetime | None]
     #: Of software added by hand: a note, and the day to confirm that it is still in use.
     notes: Mapped[str | None] = mapped_column(Text)
     review_by: Mapped[date | None]

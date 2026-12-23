@@ -20,7 +20,7 @@ import uuid
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import timedelta
 from typing import Annotated, Any, Literal
 from urllib.parse import urlencode
 
@@ -45,11 +45,12 @@ from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
 
 from bgk_vuln_radar import triage
 from bgk_vuln_radar.api import rapid7_coverage
+from bgk_vuln_radar.api.csv_cells import cell
 from bgk_vuln_radar.api.deps import AppSettings, Auth, DbSession, SiteAccess, audit_context, site_access
-from bgk_vuln_radar.api.routes.advisories import visible_findings
 from bgk_vuln_radar.api.routes.vulnerabilities import VulnId, resolve
 from bgk_vuln_radar.auth.roles import ROLE_RANK
 from bgk_vuln_radar.core import audit
+from bgk_vuln_radar.core.access import visible_findings
 from bgk_vuln_radar.matching.fixes import RAPID7_DETECTIONS, SCHEMES, first_fix, highest
 from bgk_vuln_radar.matching.priority import EXPOSED
 from bgk_vuln_radar.models import (
@@ -117,7 +118,8 @@ _EXPOSURE_ORDER = case(
     (Software.exposure == "internal", 2),
     else_=3,
 )
-_IN_KEV = exists().where(KevEntry.cve_id == Finding.vuln_id)
+#: Stored on the finding by the matching (migration 0024); a lookup per row made the summary slow.
+_IN_KEV = Finding.in_kev.is_(True)
 
 
 def _owned_by(team_ids: list[uuid.UUID]) -> ColumnElement[bool]:
@@ -285,9 +287,14 @@ async def finding_filters(
     source: Annotated[str | None, Query(max_length=300, pattern=r"^ubuntu:[0-9.]+/(src|kernel):[^\s/]+$")] = None,
     fix: Literal["available", "none"] | None = None,
     news_since: AwareDatetime | None = None,
+    resolved_since: AwareDatetime | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
 ) -> Filtered:
-    """The filters of the findings list and of the findings by software."""
+    """The filters of the findings list and of the findings by software.
+
+    ``resolved_since`` narrows to what the radar resolved after that time, the radar page's count for its
+    window; it goes with ``status=resolved`` (the default, the open findings, has none of them).
+    """
     team_ids = None if access.whole_site else list(access.team_roles)
     loaded = await rapid7_coverage.content_loaded(db)
     conditions: list[ColumnElement[bool]] = [_visible_in(access)]
@@ -321,6 +328,8 @@ async def finding_filters(
     if news_since is not None:  # new, back again or raised since then
         news = select(FindingEvent.id).where(FindingEvent.finding_id == Finding.id, FindingEvent.at >= news_since)
         conditions.append(exists(news))
+    if resolved_since is not None:  # as the radar counts them (``radar`` below)
+        conditions.append(and_(Finding.status == "resolved", Finding.resolved_at > resolved_since))
     if q:
         conditions.append(
             or_(
@@ -496,26 +505,6 @@ def _urgent_first() -> tuple[Any, ...]:
 #: The most findings an export holds: narrower filters for more. Read in pages of so many.
 MAX_EXPORT = 100_000
 _EXPORT_PAGE = 2_000
-#: What a spreadsheet would take for a formula in a cell (OWASP: CSV injection); titles are untrusted text.
-_FORMULA = ("=", "+", "-", "@", "\t", "\r")
-
-
-def _cell(value: object) -> str:
-    """A cell for Excel in German: a decimal comma, German time, and no formula from the data."""
-    if value is None:
-        return ""
-    if isinstance(value, bool):
-        return "yes" if value else "no"
-    if isinstance(value, float):
-        return f"{value:.4g}".replace(".", ",")
-    if isinstance(value, datetime):
-        return value.astimezone(LOCAL_TIME).strftime("%Y-%m-%d %H:%M")
-    if isinstance(value, date):
-        return value.isoformat()
-    text = str(value)
-    return "'" + text if text.startswith(_FORMULA) else text
-
-
 #: The export's columns: a heading, and its value of a finding as the list gives it (``_finding``).
 _EXPORT: tuple[tuple[str, Callable[[dict[str, Any]], object]], ...] = (
     ("Priority", lambda f: f["priority"]),
@@ -586,7 +575,7 @@ async def export_findings(
             finding = _finding(row, teams, coverage)
             query = urlencode({"site": access.site.slug, "finding": str(row.Finding.id)})
             writer.writerow(
-                [_cell(value(finding)) for _, value in _EXPORT] + [f"{settings.public_url}/findings?{query}"]
+                [cell(value(finding)) for _, value in _EXPORT] + [f"{settings.public_url}/findings?{query}"]
             )
     audit.record(
         db,

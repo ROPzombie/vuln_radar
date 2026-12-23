@@ -81,7 +81,8 @@ Facts that shape the design (all checked live on 2026-10-22):
   (`linux.oracle.com/security/oval/com.oracle.elsa-ol9.xml.bz2`, about 3.5 MB).
 - **Conventions to follow:**
   - Deployment as in `r7IVMopenwebUI/docker-compose.yml`: digest-pinned nginx-unprivileged TLS
-    proxy; read-only, `cap_drop: ALL`, `no-new-privileges` containers; Docker secrets; systemd
+    proxy (since 2026-11-26 the official nginx image, run without root by `frontend/Dockerfile`:
+    the unprivileged image lagged behind nginx's security release); read-only, `cap_drop: ALL`, `no-new-privileges` containers; Docker secrets; systemd
     timers; NetScaler in front. There is no corporate proxy: outbound HTTPS goes direct, limited
     by host firewall rules.
   - Python tooling as in `rapid7-bulk-export-mcp/pyproject.toml`: uv, ruff, bandit,
@@ -395,13 +396,17 @@ come and go.
      columns copied from a spreadsheet), an empty version for any version, platform, exposure,
      installations, teams, note, review date (flagged on the Software page when due; no mail yet).
      Analysts for their teams' entries, the site's analysts and owners for all; the same software
-     added twice is one entry with both teams. Open: autocompletion, quick-add from a lookup or
-     finding, CPE/PURL.
+     added twice is one entry with both teams. **Done 2026-10-29:** the product field suggests
+     the names the vulnerability data uses (most CVEs first; a chosen name fills the vendor too),
+     and quick-add ("Add to site") from a CVE's or a BSI advisory's lookup result and from a
+     finding ("Add to another site"). Open: CPE/PURL.
 - **Findings of software added by hand or with a list** are listed at once but are no news (no
   mail, no radar): whoever added it knows it is there. News about them later is news as usual
   (decided 2026-10-27).
 - Each run of a source creates an `inventory_import`; the diff against the previous run (added,
-  removed, upgraded) decides what gets re-matched.
+  removed, upgraded) decides what gets re-matched. **Done 2026-11-08 for the Rapid7 import:** an
+  upgrade (same product, platform and exposure, another version) keeps the entry, its findings and
+  their triage; findings the new version is not affected by resolve as "updated to …".
 - **Noise filters** per site, defaulting to: ignore Microsoft Store packages and browser add-ons
   (Rapid7 `Type`), drivers and language packs; ignored rows stay visible and can be switched back.
   **Done 2026-10-27** (migration 0020, `site.noise_filter`): kinds by Rapid7's type, and family
@@ -928,7 +933,9 @@ see another, admins also get "All sites". Every page shows only the software of 
 - **Secrets** as Docker secrets (`*_FILE`): DB passwords, session key, OIDC secret, NVD key, GitHub
   token, Rapid7 API key (only in worker-egress), webhook URLs.
 - **Database roles:** a migration owner, and an app role limited to reading and writing rows.
-- **Backups:** nightly encrypted `pg_dump` from a systemd timer; restores are tested.
+- **Backups:** nightly encrypted `pg_dump` from a systemd timer; restores are tested (rehearsed
+  2026-10-29 on a throwaway stack: `backup.sh`, then the restore into the same database and into
+  a fresh volume, both identical to the state before the backup; DEPLOYMENT.md, step 10).
 - **Database performance, without a cache server.** PostgreSQL's own buffers and the OS page cache
   are the cache; no separate cache (Redis, Valkey, memcached) and no pooler (PgBouncer) are
   planned:
@@ -972,9 +979,10 @@ see another, admins also get "All sites". Every page shows only the software of 
   itself.
 - **CI** (defined in `.gitlab-ci.yml` for git.test.bg-kliniken.de): formatting, lint, types,
   OpenAPI drift, tests against PostgreSQL, UI build, osv-scanner, gitleaks, Trivy configuration
-  scan. It does not run yet: the project has no GitLab runner. Until then, `make check` runs on
-  the dev machine before every `make-release.sh`, and the scans are run by hand before a release
-  that changes dependencies.
+  scan. It does not run yet: the project has no GitLab runner. Until then, `make check`,
+  `make smoke` (the release archive, the images and the whole stack on the dev machine) and
+  `make audit` run before every `make-release.sh`, and `make security-check` (ZAP, browser,
+  TLS) when a release changes the API, the UI's headers or nginx.
 - **Release pipeline** (phase 2), on a version tag:
   1. all CI jobs pass
   2. the backend and UI images are built from the pinned base images (BuildKit or rootless
@@ -982,7 +990,8 @@ see another, admins also get "All sites". Every page shows only the software of 
   3. Trivy scans the images (fails on fixable HIGH/CRITICAL); a CycloneDX SBOM per image (also
      imported into the radar itself)
   4. smoke test of the stack with exactly these images: migrations up and down, all services
-     healthy, `GET /api/session` answers 401, security headers present
+     healthy, `GET /api/session` answers 401, security headers present (today `make smoke` does
+     this on the dev machine, from the release archive: `scripts/smoke-stack.sh`)
   5. the images are signed (cosign, key in a protected CI variable) and published by digest in
      the GitLab container registry, with the SBOMs and release notes; the `make-release.sh`
      archive stays as a fallback
@@ -1047,9 +1056,10 @@ bgk_vuln_radar/
 | Phase | Deliverables |
 |---|---|
 | 0 Foundation (done) | Repo skeleton; CI definition (lint, types, tests, scans; runs once a GitLab runner exists); compose stack with hardened nginx/CSP; DB + migrations; local accounts with setup links, optional OIDC; **sites with strict separation** and site roles; audit log; worker framework with source health; KEV connector |
-| 1 MVP radar | **Access:** **teams** with members and roles, also from IdP groups (done); team scopes by Rapid7 asset group (done); unassigned software for site owners (done). **Sources:** CVE List V5 (+ADP) with normalisation into vulnerabilities, metrics and affected products (done), KEV and EPSS normalised (done), the distributions' advisories: **Ubuntu, Oracle Linux and AlmaLinux OVAL** (done), NVD (done: scores, CPE configurations, status), EUVD, **Exploit-Index**; Debian dropped (decision 3). **Rapid7 coverage:** InsightVM vulnerability content and detections from the bulk export (done), Metasploit module metadata, Rapid7 ETR posts (section 5; done). **Database:** PostgreSQL tuning, `pg_stat_statements` (done). **Inventory:** **Rapid7 Bulk Export through pyR7ivm** (done: sites select Rapid7 asset groups and start empty; aggregated to software per platform and exposure; exposure from asset groups; no systems stored; Software page), file imports (generic CSV: done 2026-10-27; the Rapid7 presets are not needed beside the Bulk Export), **software added by hand** (appliances; done 2026-10-27), noise filters, distro context, normalizer, alias rules, review queue (done: identity resolution with canonical names, product names from the CVE list, alias list, site rules, Mapping review page). **Matching:** version verdicts per distro, P1–P4 with exposure modifier (done: distro packages, Windows itself by its build line with CVEs of the last 60 days, other Microsoft software without fixed builds likewise, other software by identity resolution). **Pages:** Radar, Findings with detail (done; triage follows), Software (done), Mapping, Lookup (done, with "does it affect us"), Site settings. **Notifications:** daily digest per team and per site by email (done: opt-in per user, shared mailboxes, weekdays at 07:00, P1 mails) and Teams. |
-| 2 Depth | BSI WID and CSAF providers; direct exploit feeds (fallback and cross-check for Exploit-Index); CycloneDX/SPDX; full-corpus backfill on import; triage workflow + VEX export; rules editor; API tokens for scripted uploads; **release pipeline** with signed images and SBOMs, and the image mode of `install-update.sh` (once a GitLab runner exists) |
-| 3 Integrations | MSRC build-level verdicts; ticket export; optional on-prem Ollama suggestions for unmapped components |
+| 1 MVP radar | **Access:** **teams** with members and roles, also from IdP groups (done); team scopes by Rapid7 asset group (done); unassigned software for site owners (done). **Sources:** CVE List V5 (+ADP) with normalisation into vulnerabilities, metrics and affected products (done), KEV and EPSS normalised (done), the distributions' advisories: **Ubuntu, Oracle Linux and AlmaLinux OVAL** (done), NVD (done: scores, CPE configurations, status), EUVD (done), Nuclei templates and Exploit-DB (done; **Exploit-Index** dropped: the direct feeds and Rapid7's content replaced it); Debian dropped (decision 3). **Rapid7 coverage:** InsightVM vulnerability content and detections from the bulk export (done), Metasploit module metadata (done), Rapid7 ETR posts (section 5; done). **Database:** PostgreSQL tuning, `pg_stat_statements` (done). **Inventory:** **Rapid7 Bulk Export through pyR7ivm** (done: sites select Rapid7 asset groups and start empty; aggregated to software per platform and exposure; exposure from asset groups; no systems stored; Software page), file imports (generic CSV: done 2026-10-27; the Rapid7 presets are not needed beside the Bulk Export), **software added by hand** (appliances; done 2026-10-27, suggestions and quick-add 2026-10-29), noise filters (done), distro context, normalizer, alias rules, review queue (done: identity resolution with canonical names, product names from the CVE list, alias list, site rules, Mapping review page). **Matching:** version verdicts per distro, P1–P4 with exposure modifier (done: distro packages, Windows itself by its build line with CVEs of the last 60 days, other Microsoft software without fixed builds likewise, other software by identity resolution). **Pages:** Radar, Findings with detail and triage (done), export of findings (CSV; done), Software (done), Mapping (done), Lookup (done, with "does it affect us"; BSI advisories by ID), Site settings (done). **Notifications:** daily digest per team and per site by email (done: opt-in per user, shared mailboxes, weekdays at 07:00, P1 mails; sending through the relay works since 2026-11-23) and Teams cards (done; parked by management 2026-11-23, the channel's workflow stays off). |
+| 2 Depth | BSI WID (done 2026-10-27: advisories, statements, fixes; lookup by WID ID 2026-10-29) and the CSAF providers of the BSI aggregator (open); direct exploit feeds (done: Metasploit, Nuclei, Exploit-DB; they replaced Exploit-Index); CycloneDX/SPDX (open); matching of new software against the whole corpus (done); triage workflow (done) + VEX export (open; CSV export done); rules editor (open; noise filters done); API tokens for scripted uploads (open; the Rapid7 import needs none); **release pipeline** with signed images and SBOMs, and the image mode of `install-update.sh` (open; needs a GitLab runner) |
+| 1b News board | What the IT security press and BSI write about, hourly, with the links and whether it concerns us (`cve-news-board.md`): stage 1 done 2026-11-23, in production since 2026-11-26 with the corrections of that day (DEPLOYMENT.md, step 30) (feeds, article fetching for the IDs, the board with the three-site rule and BSI notices, inventory badges); stage 2 done 2026-11-26 (stories without a CVE that two sites tell, read from the headlines; headlines without an ID join the CVE they are about; the inventory by the story's name); stage 3 done 2026-11-26 (a mail per hour with what is announced for the first time, on weekdays by day, opt-in per user, shared mailboxes kept by the admins; a story only where the reader's software carries its name). |
+| 3 Integrations | MSRC build-level verdicts (done: fixed builds and the exploit status from the Security Update Guide, sections 25 and 26 of DEPLOYMENT.md); ticket export (open); optional on-prem Ollama suggestions for unmapped components (open) |
 
 ## Verification
 - **Unit and property tests** (`uv run pytest`, `pnpm test`):
@@ -1086,7 +1096,8 @@ bgk_vuln_radar/
   7. A member of `bga` gets 404 for every `bgk` URL, and the `bga` digest mentions nothing of
      `bgk`; an admin sees both sites and every team. The Linux team of `bgk` sees no Windows or NetScaler
      findings, and gets 404 for their URLs; the site owner sees all of them.
-- **Matcher accuracy:** a labelled sample of about 100 component/CVE pairs from the BGA inventory,
+- **Matcher accuracy** (second spot-check 2026-11-08: 63 of 64 right; the miss, a record's default
+  "affected" applied past the fix of the version's own line, is a rule now): a labelled sample of about 100 component/CVE pairs from the BGA inventory,
   with ≥ 90 % precision for "confirmed". The overlap with the Rapid7 detections (section 5) is
   measured after every import.
   - Done for the distro advisories on 2026-10-25: the real Ubuntu (22.04, 24.04), Oracle Linux 9
@@ -1131,6 +1142,11 @@ bgk_vuln_radar/
     produces NEW_EXPLOIT; a detection without a radar finding lands in the review queue
 - **Database:** with production-size data, the radar and findings queries use indexes (EXPLAIN)
   and answer within 500 ms at p95 (`pg_stat_statements`); the settings are checked with `SHOW`.
+  **Looked at 2026-11-08** (5.95 GB, 77,000 open findings in the largest site): the list queries
+  were fine; the Findings page's summary took 1.3 s mean / 579 ms warm, four correlated `EXISTS`
+  per finding (KEV, detections, checks). Fixed by storing the three facts on the finding, written
+  by the matching (migration 0024). Left as it is: the product-name rebuild after normalisations
+  (454 runs × 7 s in two weeks, background).
 - **Release** (phase 2): `install-update.sh` refuses an unsigned or altered image; the smoke test
   runs for every tag.
 - **Security:**
@@ -1139,6 +1155,24 @@ bgk_vuln_radar/
     another site's or another team's data → 404; oversized or malformed CSV; XML entity bomb
     (OVAL included)
   - Trivy, pip-audit and osv-scanner report clean
+
+  **Done 2026-10-29 against the throwaway stack of `make smoke --keep` (release build, self-signed
+  certificate, a signed-in admin):** ZAP 2.x baseline scan (passive, spider and AJAX spider, 60 URLs):
+  0 failures, 62 rules passed; the warnings were by design (HSTS off as configured for dcvmcp01,
+  the report-only Trusted Types policy, `no-store` on the API, client addresses in the audit log).
+  ZAP API scan (active, from `backend/openapi.json`, 67 endpoints with the session): 0 failures,
+  117 rules passed; the findings were nginx's own 404 under `/api/health/` without the security
+  headers, and (second run, with software in the site) a 500 for a NUL byte in a search text,
+  which PostgreSQL refuses; both fixed (the template; `NoNulMiddleware` and `RequestModel`). Playwright over 16 UI pages signed in and the login page signed
+  out: zero CSP violations, zero page errors. `sslscan`: TLS 1.2 and 1.3 only, ECDHE with AES-GCM
+  and ChaCha20. The negative tests of the list are in the test suite (`tests/unit/test_security.py`,
+  the API tests). pip-audit and pnpm audit: `make audit` (clean since 2026-10-29). `make security-check`
+  repeats the scans and the browser check (scripts/security-check.sh). **2026-11-08:** Trivy over the
+  images joined `make audit` (scripts/scan-images.sh). Its first run found Debian and Alpine packages the
+  base images lagged behind on (apt, zlib, musl), pip's old vendored libraries in the Python image, and
+  the PostgreSQL image's gosu built with an old Go (not run: the container starts as user 70). Fixed by
+  moving the digests, `apt-get upgrade` / `apk upgrade` in the final stages and removing pip; the gosu
+  findings are reported but not judged.
 
 ## Decisions (as of 2026-10-22)
 1. **IdP:** none available yet. Local accounts are the standard sign-in: admins create them, people
@@ -1169,8 +1203,8 @@ bgk_vuln_radar/
    jump host. No
    corporate proxy: direct HTTPS out, DNS 10.150.127.133 and 10.150.127.134, domain
    `bgk-it.de`. TLS certificate on the host shared with the openwebUI and r7ivm stacks. Host
-   name, addresses, port and Docker subnets are variables in `.env`. Still open: SMTP relay,
-   Teams channel.
+   name, addresses, port and Docker subnets are variables in `.env`. The SMTP relay is in use
+   since 2026-11-23; the Teams channel is parked by management.
 5. **UI language:** English (BSI advisories stay in German).
 6. **Name:** `bgk-vuln-radar` (folder `bgk_vuln_radar`, Python package `bgk_vuln_radar`).
 7. **Rapid7 data:** the Bulk Export API through pyR7ivm, once a day, not the Security Console

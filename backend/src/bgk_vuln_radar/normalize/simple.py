@@ -4,16 +4,19 @@ Metasploit's modules, Exploit-DB's entries and Rapid7's blog posts."""
 from __future__ import annotations
 
 import re
+import uuid
 from collections import defaultdict
 from datetime import date, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
+from bgk_vuln_radar.models.base import utcnow
 from bgk_vuln_radar.normalize.cve5 import CVE_ID
 from bgk_vuln_radar.normalize.keys import vp_key
 from bgk_vuln_radar.sources.bsi_wid import FEED as WID_FEED
 from bgk_vuln_radar.sources.exploitdb import TYPES as EXPLOITDB_TYPES
 from bgk_vuln_radar.sources.msrc import FEED as MSRC_FEED
+from bgk_vuln_radar.sources.news import FEEDS_BY_NAME
 
 #: CVE IDs anywhere in a text, whatever separates them.
 _CVE_IN_TEXT = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
@@ -244,6 +247,37 @@ def rapid7_post_row(source_id: str, payload: dict[str, Any]) -> tuple[dict[str, 
         "published": _datetime(payload.get("published")),
         "kind": kind,
         "categories": [_str(c, 200) for c in categories if _str(c, 200)] if isinstance(categories, list) else [],
+    }
+    return row, _cves(payload.get("cves"))
+
+
+def news_article_row(source_id: str, payload: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """A ``news_article`` row from one article of a news feed (``sources/news.py``), and the CVEs it names.
+
+    The row's id is derived from the record's id, so a changed article replaces its row. Links are kept
+    only over HTTPS to one of the feed's hosts: the board shows them as links.
+    """
+    feed = FEEDS_BY_NAME.get(_str(payload.get("feed"), 40))
+    guid = _str(payload.get("guid"), 500)
+    if feed is None or not guid or source_id != f"{feed.name}:{guid}":
+        raise RecordError(f"invalid news article {source_id!r}")
+    link = _str(payload.get("link"), 2000)
+    try:
+        parts = urlsplit(link)
+        trusted = parts.scheme == "https" and (parts.hostname or "").lower() in feed.hosts
+    except ValueError:  # not an address
+        trusted = False
+    row = {
+        "id": uuid.uuid5(uuid.NAMESPACE_URL, f"bgk-vuln-radar:news:{source_id}"),
+        "feed": feed.name,
+        "guid": guid,
+        "title": _str(payload.get("title"), 1000),
+        "link": link if trusted else "",
+        "published": _datetime(payload.get("published")),
+        "fetched_at": utcnow(),
+        "language": feed.language,
+        "kind": feed.kind,
+        "text_fetched": bool(payload.get("text_fetched")),
     }
     return row, _cves(payload.get("cves"))
 

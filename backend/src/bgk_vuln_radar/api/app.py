@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from bgk_vuln_radar import __version__
 from bgk_vuln_radar.api.middleware import (
     BodySizeLimitMiddleware,
+    NoNulMiddleware,
     OriginCheckMiddleware,
     RequestContextMiddleware,
     SecurityHeadersMiddleware,
@@ -30,7 +31,9 @@ from bgk_vuln_radar.api.routes import (
     inventory,
     mail,
     meta,
+    news,
     rapid7,
+    rapid7_gaps,
     session,
     sites,
     sources,
@@ -106,16 +109,19 @@ def create_app(
         users,
         sources,
         rapid7,
+        rapid7_gaps,
         vulnerabilities,
         advisories,
+        news,
         audit,
         meta,
     ):
         app.include_router(module.router)
     app.add_exception_handler(RequestValidationError, _validation_error)
 
-    # Added last runs first: request context, then headers, origin check, body limit.
+    # Added last runs first: request context, then headers, origin check, NUL check, body limit.
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_body_bytes)
+    app.add_middleware(NoNulMiddleware)
     app.add_middleware(OriginCheckMiddleware, allowed_origins=settings.allowed_origins)
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(RequestContextMiddleware)

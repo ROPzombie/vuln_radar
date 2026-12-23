@@ -1,9 +1,11 @@
 {#- One software entry of a digest or a P1 mail as text (included by both, in a loop over
     section.entries); the values are named in digest.txt.j2. One vulnerability: with its title;
-    several: their number, then the first five. A blank line follows each entry. -#}
+    several: their number, then the first five. An entry that stands for several software entries
+    of one product names their number and their versions' after its name (without a version or a
+    platform, unless they share it). A blank line follows each entry. -#}
 {#- What to do: update to a version, or nothing yet. -#}
 {% set fix = " · " ~ w.update_to(entry.update_to) if entry.update_to else " · " ~ w.no_fix if entry.no_fix else "" %}
-- {{ entry.software }}{{ " · " ~ w.packages(entry.packages) if entry.packages > 1 and w.packages is defined else "" }}
+- {{ entry.software }}{{ " · " ~ w.packages(entry.packages) if entry.packages > 1 and w.packages is defined else "" }}{{ " · " ~ w.software_entries(entry.covers, entry.versions) if entry.covers > 1 and w.software_entries is defined else "" }}
 {% if entry.count == 1 %}
 {% set finding = entry.findings[0] %}
   {{ finding.vuln_id }} · {{ finding.reason | translate(w.reasons) }} · {{ w.change(finding) }}{{ fix }}{{ " (" ~ entry.advisories ~ ")" if entry.advisories else "" }}

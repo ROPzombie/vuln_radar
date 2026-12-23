@@ -13,7 +13,7 @@
 # Steps; the script stops at the first error and deletes nothing of the installation:
 #   1. backs up the database (pg_dump) and .env, backup.env, secrets/, certs/
 #   2. copies those into the release; creates missing optional secret files empty
-#   3. builds the new images while the old version keeps running
+#   3. builds the new images (backend, UI, database) while the old version keeps running
 #   4. moves the installation aside (<target>-old-<time>, its compose file renamed to
 #      docker-compose.yml.disabled) and the release in its place
 #   5. starts it (the migrations run first), checks that no container keeps
@@ -112,8 +112,10 @@ if [ -n "$new_keys" ]; then
 fi
 
 step "3/5 Build (the old version keeps running)"
+# All three images are built here, the database's too (db/Dockerfile, since 2026-12-23), so a
+# registry that does not answer stops the update before the switch and not after it.
 (cd "$release" && docker compose build) ||
-    die "the build failed (output above); nothing was changed and the old version keeps running. Fix the cause and run the script again"
+    die "the build failed (output above); nothing was changed and the old version keeps running. Fix the cause and run the script again (a base image that could not be fetched: Docker Hub limits anonymous pulls per hour; try again later, or sign in with docker login)"
 
 step "4/5 Switch"
 mv "$target" "$old"
@@ -151,6 +153,9 @@ done
 [ -z "$broken" ] || failed "these containers keep failing:$broken (docker compose logs <service>)"
 docker compose ps -a
 docker compose logs migrate 2>/dev/null | tail -n 1 || true
+# The previous version's images lost their tags to the new build; running containers keep theirs.
+# A rollback rebuilds from the old directory anyway (DEPLOYMENT.md, "Rollback of an update").
+docker image prune -f >/dev/null 2>&1 && echo "removed the untagged images of earlier versions" || true
 
 changed=0
 for unit in systemd/*.service systemd/*.timer; do

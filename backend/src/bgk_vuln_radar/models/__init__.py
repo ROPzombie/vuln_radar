@@ -19,6 +19,13 @@ from bgk_vuln_radar.models.inventory import (
     TeamRapid7Group,
 )
 from bgk_vuln_radar.models.mail import MailLog, MailSubscription, TeamsPost
+from bgk_vuln_radar.models.news import (
+    NewsAnnounced,
+    NewsAnnouncedArticle,
+    NewsArticle,
+    NewsArticleCve,
+    NewsMailbox,
+)
 from bgk_vuln_radar.models.rapid7 import (
     MetasploitModule,
     MetasploitModuleCve,
@@ -78,6 +85,11 @@ __all__ = [
     "MetasploitModule",
     "MetasploitModuleCve",
     "MsrcStatus",
+    "NewsAnnounced",
+    "NewsAnnouncedArticle",
+    "NewsArticle",
+    "NewsArticleCve",
+    "NewsMailbox",
     "NucleiTemplate",
     "OidcLoginState",
     "ProductName",

@@ -346,11 +346,6 @@ export function SitesPage(): JSX.Element {
           </Table>
         </div>
       )}
-      {isAdmin && (
-        <Text size="xs" c="dimmed">
-          As an admin you see and manage every site. Everyone else sees only the sites they are members of.
-        </Text>
-      )}
       <Modal
         opened={creating}
         onClose={() => {

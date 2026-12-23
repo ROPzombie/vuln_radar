@@ -1,0 +1,38 @@
+{#- The news mail as HTML; everything printed is escaped. The wording is in words.<language>.j2,
+    the values are those of news.txt.j2. -#}
+{% import "words." ~ language ~ ".html.j2" as w %}
+<!doctype html>
+<html lang="{{ language }}">
+<body style="font-family:Arial,Helvetica,sans-serif;color:#212529">
+<h2 style="margin:0 0 8px">{{ w.news_heading(count) }}</h2>
+<p>{{ w.news_lead }}</p>
+{% for entry in entries %}
+<div style="margin:16px 0 0;padding:8px 0 0;border-top:1px solid #dee2e6">
+<p style="margin:0 0 4px"><strong>{% if entry.lookups %}{% for lookup in entry.lookups %}<a href="{{ lookup.link }}" style="color:#1971c2">{{ lookup.id }}</a>{{ ", " if not loop.last }}{% endfor %}{% if entry.more_ids %} +{{ entry.more_ids }}{% endif %}{% else %}{{ entry.heading or w.news_notice }}{% endif %}</strong>{% for badge in entry.badges %} <span style="font-size:12px;border:1px solid #adb5bd;border-radius:8px;padding:1px 6px">{{ badge }}</span>{% endfor %}</p>
+<p style="margin:0 0 4px">{{ entry.title }}</p>
+<p style="margin:0 0 4px;color:#868e96;font-size:12px">{{ entry.sites }}</p>
+{% if entry.inventory.kind == "findings" %}
+<p style="margin:0 0 4px">{% for site in entry.inventory.sites %}{{ w.news_open(site.name, site.count) }}{{ "; " if not loop.last }}{% endfor %}</p>
+{% elif entry.inventory.kind == "software" %}
+<p style="margin:0 0 4px">{% for site in entry.inventory.sites %}{{ w.news_software(site.name, site.count) }}{{ "; " if not loop.last }}{% endfor %}</p>
+{% elif entry.inventory.kind == "none_anywhere" %}
+<p style="margin:0 0 4px;color:#868e96">{{ w.news_none_anywhere }}</p>
+{% elif entry.inventory.kind == "none_yours" %}
+<p style="margin:0 0 4px;color:#868e96">{{ w.news_none_yours }}</p>
+{% elif entry.inventory.kind == "in_inventory" %}
+<p style="margin:0 0 4px">{{ w.news_in_inventory }}</p>
+{% endif %}
+<ul style="margin:0;padding-left:18px">
+{% for article in entry.articles %}
+<li>{{ article.site }}: {% if article.link %}<a href="{{ article.link }}" style="color:#1971c2">{{ article.title }}</a>{% else %}{{ article.title }}{% endif %}</li>
+{% endfor %}
+</ul>
+{% if entry.more %}
+<p style="margin:4px 0 0;color:#868e96;font-size:12px">{{ w.news_more(entry.more) }}</p>
+{% endif %}
+</div>
+{% endfor %}
+<p style="margin-top:16px"><a href="{{ board }}" style="color:#1971c2">{{ w.news_board }}</a></p>
+<p style="color:#868e96;font-size:12px;margin-top:24px">{{ w.news_why(radar_url, contact) }}</p>
+</body>
+</html>

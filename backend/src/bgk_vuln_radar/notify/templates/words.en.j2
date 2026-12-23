@@ -38,6 +38,8 @@ You get this mail because you switched on e-mail for {{ title }} in the radar (a
 {#- A software entry: its vulnerabilities, the version that fixes them, those not named. -#}
 {% macro vulnerabilities(n) %}{{ n }} vulnerabilities{% endmacro %}
 {% macro packages(n) %}{{ n }} packages{% endmacro %}
+{#- The software entries of one product that one entry of the mail stands for, and their versions. -#}
+{% macro software_entries(n, versions) %}{{ n }} software entries{{ ", " ~ versions ~ " versions" if versions > 1 else "" }}{% endmacro %}
 {% macro update_to(version) %}update to {{ version }}{% endmacro %}
 {% set no_fix = "no fix yet" %}
 {% macro more(n) %}and {{ n }} more{% endmacro %}
@@ -46,3 +48,24 @@ You get this mail because you switched on e-mail for {{ title }} in the radar (a
 {% macro alert_heading(title) %}New P1 in {{ title }}{% endmacro %}
 {% set alert_lead = "Immediate action: the radar found these findings of exploited vulnerabilities. The next digest lists them too." %}
 {% macro alert_many(n) %}{{ n }} findings{% endmacro %}
+\n
+{#- The news mail (news.*.j2): new announcements of the News page, to those who asked for them. -#}
+{% macro news_heading(n) %}{{ "A new announcement" if n == 1 else n ~ " new announcements" }} in the security news{% endmacro %}
+{% set news_lead = "New on the radar's News page:" %}
+{% set news_notice = "BSI notice" %}
+{% macro news_subject(n, first) -%}
+Security news: {{ first.heading or news_notice }}{{ " – " ~ first.title if n == 1 else " and " ~ (n - 1) ~ " more" }}
+{%- endmacro %}
+{% macro news_open(site, n) %}{{ site }}: {{ n }} open {{ "finding" if n == 1 else "findings" }}{% endmacro %}
+{% set news_none_anywhere = "Not in any inventory." %}
+{% set news_none_yours = "None in your sites." %}
+{% macro news_software(site, n) %}{{ site }}: {{ n }} software {{ "entry" if n == 1 else "entries" }} with this name{% endmacro %}
+{% set news_in_inventory = "Software with this name is in our inventory." %}
+{% macro news_more(n) %}and {{ n }} more {{ "article" if n == 1 else "articles" }}{% endmacro %}
+{% set news_lookup = "Lookup" %}
+{% set news_board = "All news" %}
+{#- The last line: why the mail came, and how to stop it. With a contact (MAIL_CONTACT in .env) it names
+    that address; without one, where the reader switches the mail off themselves. -#}
+{% macro news_why(radar_url, contact) -%}
+You get this mail because the security news of the Vulnerability Radar ({{ radar_url }}) were subscribed for you. {% if contact %}To have them switched off, please contact: {{ contact }}.{% else %}You can switch them off there, in the account menu under E-mail notifications.{% endif %}
+{%- endmacro %}

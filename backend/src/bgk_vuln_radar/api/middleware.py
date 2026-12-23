@@ -1,4 +1,4 @@
-"""ASGI middleware: request IDs and access log, security headers, origin check, body limit.
+"""ASGI middleware: request IDs and access log, security headers, origin check, NUL check, body limit.
 
 Written as plain ASGI (not ``BaseHTTPMiddleware``) so request and response
 bodies are streamed through untouched.
@@ -116,6 +116,27 @@ class OriginCheckMiddleware:
                 fetch_site is not None and fetch_site not in ("same-origin", "none")
             ):
                 response = JSONResponse({"detail": "cross-origin request refused"}, status_code=403)
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+class NoNulMiddleware:
+    """Refuses a request whose path or query string carries a NUL character (``%00``) with 400.
+
+    PostgreSQL refuses text with NUL in it, so a search text carrying one would
+    end in a 500 instead of a validation error (found by the API scan of
+    2026-10-29). Request bodies are covered by ``schemas.common.RequestModel``.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            query: bytes = scope.get("query_string", b"")
+            if "\x00" in scope.get("path", "") or b"%00" in query or b"\x00" in query:
+                response = JSONResponse({"detail": "NUL characters are not allowed"}, status_code=400)
                 await response(scope, receive, send)
                 return
         await self.app(scope, receive, send)

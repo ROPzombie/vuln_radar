@@ -3,9 +3,12 @@
     scope.title, since, until, sections, listed, others, resolved, overview (the news in the radar).
     Each section (P1, P2): priority, entries (the software entries whose most urgent news has that
     priority), more (entries left out). Each entry: software, product, packages (an Ubuntu source
-    package's binary packages with news), count, counts (by priority, where they differ), update_to (the highest fix, or ""), advisories (those naming it), no_fix
-    (the distribution has none yet), findings (the first five), more (the others), link (the
-    entry's news since the digest's start). Each finding: vuln_id, title (the CVE's own,
+    package's binary packages with news), covers (the software entries of one product it stands
+    for, where the same update settles them; 1 otherwise), versions (how many versions these have),
+    count (its vulnerabilities), counts (by priority, where they differ), update_to (the highest
+    fix, or ""), advisories (those naming it), no_fix (the distribution has none yet), findings (the
+    first five), more (the others), link (the entry's news since the digest's start; of several
+    software entries, a search for the product). Each finding: vuln_id, title (the CVE's own,
     untrusted), software, priority, reason, kind, previous, link. Filters: when and day (a date in
     German time), translate (a reason). Still there for copies of the templates made before the
     entries: groups (priority, findings one by one). -#}

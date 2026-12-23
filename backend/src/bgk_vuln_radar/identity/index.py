@@ -12,20 +12,107 @@ PROSet/Wireless WiFi software" (1,710 CVEs against 162 that name Intel).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from datetime import datetime, timedelta
 from typing import Any
 
 import structlog
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, exists, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from bgk_vuln_radar.core.bulk import copy_rows, table_of
 from bgk_vuln_radar.identity.normalize import Name, canonical, canonical_vendor
-from bgk_vuln_radar.models import ProductName, SiteMatch, VulnAffected
+from bgk_vuln_radar.models import ProductName, RawRecord, SiteMatch, VulnAffected
+from bgk_vuln_radar.models.base import utcnow
+from bgk_vuln_radar.normalize.cve5 import FEED as CVE5_FEED
+from bgk_vuln_radar.normalize.nvd import FEED as NVD_FEED
 
 log = structlog.get_logger(__name__)
 
 #: Lookup keys whose statements name a vendor and a product.
 NAMED_KEYS = ("vp", "cpe")
+#: The feeds whose records name products.
+NAMING_FEEDS = (CVE5_FEED, NVD_FEED)
+#: A full rebuild at most this often; in between, new keys are added as the CVE list brings them.
+REBUILD_EVERY = timedelta(hours=6)
+#: When the worker last rebuilt the table in full (this process; a restart rebuilds once more).
+_rebuilt_at: datetime | None = None
+
+
+async def maintain_product_names(sessionmaker: async_sessionmaker[AsyncSession], since: datetime) -> int:
+    """Keep ``product_name`` current after a normalisation: a full rebuild (counts and shown names of every
+    product, 5 s over 1.2 GB of affected products in production) at most every ``REBUILD_EVERY``; otherwise
+    only the products the records fetched since ``since`` name that the table does not know yet, so a
+    first CVE of a product is found by the matching at once. Returns the number of products written."""
+    global _rebuilt_at
+    now = utcnow()
+    if _rebuilt_at is None or now - _rebuilt_at >= REBUILD_EVERY:
+        _rebuilt_at = now
+        return await rebuild_product_names(sessionmaker)
+    return await add_product_names(sessionmaker, since)
+
+
+async def add_product_names(sessionmaker: async_sessionmaker[AsyncSession], since: datetime) -> int:
+    """Add the products named by the CVE and NVD records fetched since ``since`` that ``product_name`` lacks,
+    with their count of CVEs so far; the next full rebuild sets the exact counts and shown names."""
+    async with sessionmaker() as db:
+        await db.execute(text("SELECT pg_advisory_xact_lock(hashtext('bgk_vuln_radar.product_name'))"))
+        recent = (
+            select(RawRecord.source_id)
+            .where(RawRecord.source.in_(NAMING_FEEDS), RawRecord.fetched_at >= since)
+            .distinct()
+        )
+        rows = await db.execute(
+            select(
+                VulnAffected.key_type,
+                VulnAffected.key,
+                func.min(VulnAffected.vendor),
+                func.min(VulnAffected.product),
+                func.count(func.distinct(VulnAffected.vuln_id)),
+            )
+            .where(
+                VulnAffected.key_type.in_(NAMED_KEYS),
+                VulnAffected.vuln_id.in_(recent),
+                ~exists().where(ProductName.key_type == VulnAffected.key_type, ProductName.key == VulnAffected.key),
+            )
+            .group_by(VulnAffected.key_type, VulnAffected.key)
+        )
+        found = rows.all()
+        if not found:
+            return 0
+        vendors = set(await db.scalars(select(ProductName.vendor).distinct()))
+        names = _names(found, vendors)
+        if names:
+            await copy_rows(db, table_of(ProductName), list(names.values()))
+        await db.commit()
+    log.info("identity.product_names_added", products=len(names))
+    return len(names)
+
+
+def _names(found: Sequence[Any], vendors: set[str]) -> dict[tuple[str, str, str, str], dict[str, Any]]:
+    """The ``product_name`` rows of grouped affected products (key type, key, a vendor, a product, CVEs)."""
+    names: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    for key_type, key, vendor, product, cves in found:
+        name = canonical(vendor or "", product or "")
+        if not name.vendor:
+            name = vendor_from_product(name, vendors)
+        if not name.vendor or not name.product:
+            continue  # without a vendor, a name alone says too little
+        ident = (name.vendor[:300], name.product[:300], key_type, key)
+        known = names.get(ident)
+        if known is None:
+            names[ident] = {
+                "vendor": ident[0],
+                "product": ident[1],
+                "key_type": key_type,
+                "key": key,
+                "shown_vendor": vendor or "",
+                "shown_product": product or "",
+                "cves": cves,
+            }
+        else:
+            known["cves"] += cves
+    return names
 
 
 async def rebuild_product_names(sessionmaker: async_sessionmaker[AsyncSession]) -> int:
@@ -49,27 +136,7 @@ async def rebuild_product_names(sessionmaker: async_sessionmaker[AsyncSession]) 
         )
         found = rows.all()
         vendors = {canonical_vendor(vendor or "") for _, _, vendor, _, _ in found} - {""}
-        names: dict[tuple[str, str, str, str], dict[str, Any]] = {}
-        for key_type, key, vendor, product, cves in found:
-            name = canonical(vendor or "", product or "")
-            if not name.vendor:
-                name = vendor_from_product(name, vendors)
-            if not name.vendor or not name.product:
-                continue  # without a vendor, a name alone says too little
-            ident = (name.vendor[:300], name.product[:300], key_type, key)
-            known = names.get(ident)
-            if known is None:
-                names[ident] = {
-                    "vendor": ident[0],
-                    "product": ident[1],
-                    "key_type": key_type,
-                    "key": key,
-                    "shown_vendor": vendor or "",
-                    "shown_product": product or "",
-                    "cves": cves,
-                }
-            else:
-                known["cves"] += cves
+        names = _names(found, vendors)
         await db.execute(delete(ProductName))
         await copy_rows(db, table_of(ProductName), list(names.values()))
         await db.commit()
